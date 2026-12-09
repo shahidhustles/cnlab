@@ -1,0 +1,13 @@
+1. In Wireshark, start capturing on your active Wi-Fi adapter (or Ethernet if that’s your connection).
+2. Run these in PowerShell:
+   nslookup example.com 8.8.8.8
+   curl.exe --http1.1 --noproxy "*" http://example.com
+3. Stop the capture. Apply this display filter:
+   ip && (udp.port == 53 || tcp.port == 80)
+   You should see DNS packets and TCP/HTTP packets.
+4. Choose File → Export Specified Packets, select Displayed, and choose Wireshark/tcpdump/… - pcap as the file type. Save as:
+   C:\Users\Lenovo\Downloads\cn-lab-exam\cn-lab-exam\capture.pcap
+   Select classic pcap, since your code doesn’t support pcapng. Wireshark file-format documentation
+5. From your current assignment folder, run:
+   g++ ass17/main.cpp -o analyze.exe
+   .\analyze.exe
