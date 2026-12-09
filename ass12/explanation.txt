@@ -1,0 +1,345 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+CN Lab Exam - ass12 - line by line code explanation
+Files covered: client.cpp, server.cpp
+Each entry: the real line number in the source file, the exact code
+from that line, and the explanation indented underneath. Blank source
+lines are skipped; every other line gets an entry.
+
+==============================================================
+client.cpp (63 lines)
+==============================================================
+What it does: TCP file sender. It asks for a filename, opens it in binary
+mode, then connects to the loopback server on port 8080. It streams the
+file in 4096-byte blocks and loops on send() until every byte of every
+block is accepted. Closing the socket then signals end-of-stream to the
+server.
+--------------------------------------------------------------
+
+1 | #include <winsock2.h>
+   Brings in the Winsock 2 API: socket, connect, send, closesocket,
+   WSAStartup, WSACleanup and the sockaddr types.
+
+2 | #include <iostream>
+   Brings in cin and cout for the filename prompt and messages.
+
+3 | #include <fstream>
+   Brings in ifstream to read the file being sent.
+
+4 | using namespace std;
+   Drops the std:: prefix on cin, cout, ifstream and string.
+
+6 | int main() {
+   Entry point of the sender program.
+
+7 |     WSADATA w;
+   Declares the struct that WSAStartup() fills with Winsock details.
+
+8 |     WSAStartup(MAKEWORD(2, 2), &w);
+   Loads the Winsock 2.2 DLL; every later socket call needs it.
+
+10 |     SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
+   Creates a TCP socket over IPv4.
+
+12 |     sockaddr_in addr{};
+   Declares and value-initializes the IPv4 address struct: family, port and
+   the server address.
+
+13 |     addr.sin_family = AF_INET;
+   Sets the address family to IPv4, matching the socket.
+
+14 |     addr.sin_port = htons(8080);
+   Stores port 8080 in network byte order. htons() converts the host word
+   to the big-endian order the network uses.
+
+15 |     addr.sin_addr.s_addr = inet_addr("127.0.0.1");
+   Targets the loopback address, so the server runs on this same machine.
+
+17 |     // File sending
+   Comment marking where the file side of the program starts.
+
+18 |     string filename;
+   Stores the name the user types.
+
+19 |     cout << "Enter filename: ";
+   Prompts for the name of the local file to send.
+
+20 |     cin >> filename;
+   Reads the filename from the keyboard.
+
+22 |     ifstream file(filename, ios::binary);
+   Opens that file in binary mode so the bytes are sent exactly as stored.
+
+24 |     if (!file) {
+   Runs when the file could not be opened.
+
+25 |         cout << "File not found";
+   Reports the missing file.
+
+26 |         closesocket(s);
+   Releases the socket created earlier.
+
+27 |         WSACleanup();
+   Unloads Winsock.
+
+28 |         return 1;
+   Exits with a failure code.
+
+29 |     }
+   Closes the file-open check.
+
+31 |     if (connect(s, (sockaddr*)&addr, sizeof(addr)) < 0) {
+   Connects to the server now that the file is known to be readable. A
+   negative return, SOCKET_ERROR, means failure.
+
+32 |         cout << "Connection failed";
+   Reports the server was unreachable.
+
+33 |         closesocket(s);
+   Releases the socket.
+
+34 |         WSACleanup();
+   Unloads Winsock.
+
+35 |         return 1;
+   Exits with a failure code.
+
+36 |     }
+   Closes the connect error branch.
+
+38 |     char buffer[4096];
+   Holds one 4096-byte chunk of the file.
+
+40 |     while (file.read(buffer, 4096) || file.gcount()) {
+   Reads the file in 4096-byte blocks. The last block is short, so read()
+   fails there, but gcount() still reports its byte count and the block is
+   processed too.
+
+41 |         int total = 0;
+   Counts how many bytes of the current block were sent.
+
+42 |         int size = file.gcount();
+   The number of bytes this read placed into buffer.
+
+44 |         while (total < size) {
+   Sends until the whole block is accepted, because send() may accept fewer
+   bytes than offered.
+
+45 |             int n = send(s, buffer + total, size - total, 0);
+   Sends the unsent remainder of the block; n receives the number of bytes
+   send() accepted.
+
+47 |             if (n <= 0) {
+   The peer closed the connection or the send failed.
+
+48 |                 cout << "Transfer failed";
+   Reports the failure.
+
+49 |                 closesocket(s);
+   Releases the socket.
+
+50 |                 WSACleanup();
+   Unloads Winsock.
+
+51 |                 return 1;
+   Exits with a failure code.
+
+52 |             }
+   Closes the send error branch.
+
+54 |             total += n;
+   Advances the count by the bytes just accepted.
+
+55 |         }
+   Closes the inner send loop.
+
+56 |     }
+   Closes the file-read loop; the whole file is out when read() fails with
+   gcount() at 0.
+
+58 |     cout << "File sent successfully";
+   Prints the completion message once every block is sent.
+
+60 |     file.close();
+   Closes the input file.
+
+61 |     closesocket(s);
+   Releases the socket. Closing it signals end-of-stream, so the server's
+   recv() loop returns 0.
+
+62 |     WSACleanup();
+   Unloads the Winsock DLL.
+
+63 | }
+   Ends main().
+
+==============================================================
+server.cpp (46 lines)
+==============================================================
+What it does: TCP file receiver. It binds port 8080 on every interface,
+listens, accepts one client, then the operator types a filename at the
+server console. It writes incoming bytes to received_ followed by that
+name, in 4096-byte chunks, until the client closes the connection. The
+filename is typed locally and never travels over the network.
+--------------------------------------------------------------
+
+1 | #include <winsock2.h>
+   Brings in the Winsock 2 API: socket, bind, listen, accept, recv,
+   closesocket, WSAStartup and the sockaddr types.
+
+2 | #include <iostream>
+   Brings in cin and cout for the prompt and status messages.
+
+3 | #include <fstream>
+   Brings in ofstream for writing the received file.
+
+4 | using namespace std;
+   Drops the std:: prefix on cin, cout, ofstream and string.
+
+6 | int main() {
+   Entry point of the receiver program.
+
+7 |     WSADATA w;
+   Declares the struct that WSAStartup() fills with Winsock details.
+
+8 |     WSAStartup(MAKEWORD(2, 2), &w);
+   Loads the Winsock 2.2 DLL; every later socket call needs it.
+
+10 |     SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
+   Creates the listening socket: IPv4, TCP, default protocol.
+
+12 |     sockaddr_in addr{};
+   Declares and value-initializes the IPv4 address struct: family, port and
+   address.
+
+13 |     addr.sin_family = AF_INET;
+   Sets the address family to IPv4, matching the socket.
+
+14 |     addr.sin_port = htons(8080);
+   Stores port 8080 in network byte order via htons().
+
+15 |     addr.sin_addr.s_addr = INADDR_ANY;
+   INADDR_ANY is 0.0.0.0 and binds the socket to every IP interface of this
+   machine.
+
+17 |     bind(s, (sockaddr*)&addr, sizeof(addr));
+   Registers the address and port on the socket. The cast gives bind() the
+   generic sockaddr pointer it expects.
+
+18 |     listen(s, 1);
+   Puts the socket in passive mode with a backlog of 1 pending connection.
+
+20 |     cout << "Waiting for client..." << endl;
+   Prints a status line so the operator sees the server is up and blocked
+   in accept().
+
+21 |     SOCKET c = accept(s, NULL, NULL);
+   Blocks until the client connects, then returns a new socket c for that
+   session; s keeps listening. The NULLs decline the client's address
+   information.
+
+23 |     // File receiving
+   Comment marking the start of the receive-and-save logic.
+
+24 |     string filename;
+   Stores the name typed at the server console.
+
+25 |     cout << "Enter filename: ";
+   Asks the operator for the name to save under. The name is typed locally
+   and never travels over the network.
+
+26 |     cin >> filename;
+   Reads the name from the keyboard.
+
+28 |     ofstream file("received_" + filename, ios::binary);
+   Creates the output file by prefixing "received_" to the typed name, so
+   report.txt becomes received_report.txt. Binary mode writes the bytes
+   unchanged.
+
+30 |     char buffer[4096];
+   Holds one incoming chunk of up to 4096 bytes.
+
+31 |     int n;
+   Stores the byte count recv() returns.
+
+33 |     while ((n = recv(c, buffer, 4096, 0)) > 0)
+   Receives up to 4096 bytes per call. The loop ends when recv() returns 0,
+   the end-of-stream signal the client produces by closing its socket.
+
+34 |         file.write(buffer, n);
+   Writes each received chunk straight into the output file.
+
+36 |     file.close();
+   Closes the file, flushing any buffered bytes to disk.
+
+38 |     if (n == 0 && file)
+   Checks the loop ended cleanly: the last recv() returned 0 and the file
+   stream stayed good.
+
+39 |         cout << "File received successfully";
+   Success message for a complete transfer.
+
+40 |     else
+   Runs when recv() returned an error or the file failed.
+
+41 |         cout << "Transfer failed";
+   Reports the transfer did not finish.
+
+43 |     closesocket(c);
+   Releases the accepted connection socket.
+
+44 |     closesocket(s);
+   Releases the listening socket.
+
+45 |     WSACleanup();
+   Unloads the Winsock DLL.
+
+46 | }
+   Ends main().

@@ -1,0 +1,402 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+CN Lab Exam - ass7 - line by line code explanation
+Files covered: sr.cpp
+Each entry: the real line number in the source file, the exact code
+from that line, and the explanation indented underneath. Blank source
+lines are skipped; every other line gets an entry.
+
+==============================================================
+sr.cpp (170 lines)
+==============================================================
+What it does: Selective Repeat sliding window ARQ over UDP on
+loopback, with a menu that picks the role. The sender runs one timer
+per frame: it scans the window, sends each unacknowledged frame, and
+resends only the frames whose own 3-second timer expired, using a
+100 ms receive timeout just to pace the scan. The receiver accepts
+every frame inside its half-size window, buffers the out-of-order
+ones, delivers them in order as gaps fill, and ACKs each frame by its
+own number. The first frame numbered 1 is dropped once, so the resend
+of exactly that frame is visible in the log.
+--------------------------------------------------------------
+
+2 | #include <iostream>
+   Brings in cin, cout, cerr and endl for the menu, the prompts and
+   the frame and ACK logs.
+3 | #include <string>
+   Pulls in std::string and to_string() for building the packet
+   and ACK text.
+4 | #include <winsock2.h>
+   Declares the Winsock 2 API: SOCKET, sockaddr_in, WSAStartup,
+   socket, bind, sendto and recvfrom.
+5 | #include <chrono>
+   Brings in steady_clock, the monotonic clock nowMs() uses to
+   timestamp each frame for its own timer.
+6 | #include <sstream>
+   Brings in istringstream, which the receiver uses to parse each
+   packet into numbers.
+7 | using namespace std;
+   Drops the std:: prefix from cin, cout, string and the chrono
+   and stream types.
+9 | unsigned long long nowMs() {
+   Defines the clock helper for the per-frame timers. The 64-bit
+   return type keeps millisecond counts from ever wrapping.
+10 |     return chrono::duration_cast<chrono::milliseconds>(
+   Starts the return value: a duration_cast that will turn a
+   clock reading into a millisecond count.
+11 |         chrono::steady_clock::now().time_since_epoch()).count() + 1;
+   Reads the monotonic steady clock, counts its time since epoch
+   in milliseconds and adds 1, so a stored timestamp is never 0.
+   That reserves 0 to mean "never sent" in the sent[] array.
+12 | }
+   Ends nowMs().
+14 | int main() {
+   Entry point; the menu below splits this into the sender and
+   receiver roles.
+15 |     WSADATA w;
+   Declares the struct WSAStartup() fills with the loaded Winsock
+   version details.
+16 |     WSAStartup(MAKEWORD(2, 2), &w);
+   Loads the Winsock 2.2 DLL and fills w. MAKEWORD(2, 2) packs the
+   two version bytes; no socket call may run before this.
+17 |     SOCKET s = socket(AF_INET, SOCK_DGRAM, 0);
+   Creates the UDP socket: AF_INET is IPv4, SOCK_DGRAM is UDP, 0
+   takes the default protocol for that pair.
+19 |     int choice, m;
+   choice holds the role pick; m will hold the sequence number
+   bit count.
+21 |     cout << "1. Sender\n2. Receiver\n";
+   Prints the role menu; one binary plays either side.
+22 |     cin >> choice;
+   Reads the role choice from the keyboard.
+24 |     sockaddr_in self{}, peer{};
+   Two zero-initialised IPv4 address records: self is the local
+   address to bind, peer is the other side.
+26 |     self.sin_family = AF_INET;
+   Local address family is IPv4, as bind() requires.
+27 |     self.sin_port = htons(choice == 1 ? 9000 : 9001);
+   Local port: 9000 for the sender, 9001 for the receiver. htons()
+   converts the port into network byte order (big-endian).
+28 |     self.sin_addr.s_addr = INADDR_ANY;
+   Sets the local IP to INADDR_ANY, so the later bind() accepts
+   packets on any interface, loopback included.
+30 |     peer.sin_family = AF_INET;
+   Peer address family is IPv4.
+31 |     peer.sin_port = htons(choice == 1 ? 9001 : 9000);
+   The peer port mirrors ours: the sender sends to 9001 and the
+   receiver replies to 9000.
+32 |     peer.sin_addr.s_addr = inet_addr("127.0.0.1");
+   All traffic goes to loopback, so both roles run on one machine
+   in two terminals.
+34 |     if (bind(s, (sockaddr*)&self, sizeof(self)) == SOCKET_ERROR) {
+   Binds the socket to the local port. SOCKET_ERROR means the
+   bind failed, usually because another instance owns the port.
+35 |         cerr << "Cannot bind port. Close other ARQ/GBN/SR programs. Error: " << WSAGetLastError() << endl;
+   Prints a diagnostic to standard error. WSAGetLastError()
+   returns the last Winsock error code, 10048 for a port clash.
+36 |         closesocket(s);
+   Releases the socket before the exit.
+37 |         WSACleanup();
+   Unloads Winsock before the exit.
+38 |         return 1;
+   Ends the program with a nonzero failure status.
+39 |     }
+   Closes the bind-error branch.
+41 |     char buf[32];
+   The shared receive buffer: 31 bytes of packet text plus room
+   for a terminating NUL.
+43 |     if (choice == 1) {
+   Sender branch, lines 44 to 113: the Selective Repeat sending
+   side.
+44 |     cout << "Enter number of sequence bits: ";
+   Asks for m, the width of the sequence numbers.
+45 |     cin >> m;
+   Reads the sequence bit count.
+47 |     if (m < 1 || m > 8)
+   Validates m: at least 1 bit, at most 8, so the sequence space
+   stays between 2 and 256.
+48 |         return 0;
+   Quits when m is out of range, before any traffic flows.
+50 |     int mod = 1 << m;
+   The sequence space size: 1 << m is 2 to the power m, so the
+   numbers run 0 to mod-1 and wrap.
+51 |     int window = mod / 2;
+   Selective Repeat halves the sequence space: each window is
+   mod/2, which keeps one sequence number from appearing in both
+   the sender's and the receiver's window at once.
+53 |     cout << "Window size: " << window << endl;
+   Reports the window size the protocol will use.
+55 |         int n;
+   Will hold the number of frames to send.
+56 |         cout << "Enter number of frames: ";
+   Prompts for the frame count.
+57 |         cin >> n;
+   Reads the frame count.
+59 |         if (n < 1 || n > 1000)
+   Validates n: the per-frame arrays declared next hold exactly
+   1000 frames.
+60 |             return 0;
+   Quits when n is out of range, before any traffic flows.
+62 |         bool acked[1000] = {};
+   Per-frame ACK flags for the whole transfer, all false to
+   start. This array is the selective part: each frame is
+   confirmed on its own.
+63 |         unsigned long long sent[1000] = {};
+   Per-frame timestamp of the last transmission, all zero at
+   start; zero means "never sent" because nowMs() never
+   returns 0.
+65 |         DWORD timeout = 100;
+   A 100 ms receive timeout. Short on purpose: it only paces the
+   scan loop, while the real retransmission timer is 3000 ms
+   per frame below.
+66 |         setsockopt(s, SOL_SOCKET, SO_RCVTIMEO,
+   Starts setting the receive-timeout option at the SOL_SOCKET
+   level.
+67 |                    (char*)&timeout, sizeof(timeout));
+   Completes the option. recvfrom() now returns every 100 ms
+   with no data, which wakes the sender so it can service the
+   per-frame timers.
+69 |         int base = 0;
+   The lower window edge: the index of the oldest frame not yet
+   acknowledged.
+71 |         while (base < n) {
+   Main sender loop: runs until every frame, the last included,
+   is acknowledged.
+73 |             for (int i = base; i < n && i < base + window; i++) {
+   Scans the window from base up to base + window, giving each
+   unacknowledged frame its own timer check.
+75 |                 if (acked[i])
+   Checks whether this frame is already confirmed.
+76 |                     continue;
+   Skips confirmed frames; they need no timer and no resend.
+78 |                 if (sent[i] == 0 ||
+   First reason to send: sent[i] is still 0, meaning the frame
+   has never been transmitted.
+79 |                     nowMs() - sent[i] >= 3000) {
+   Second reason: 3 s or more passed since its last send, so
+   this frame's own timer expired. Per-frame timers make this
+   Selective Repeat and not Go-Back-N.
+81 |                     string msg = to_string(i % mod) + " " + to_string(mod);
+   Builds the frame text "seq mod", for example "5 8". i % mod
+   wraps the frame index onto the sequence circle, and mod
+   tells the receiver the sequence space in use.
+83 |                     sendto(s, msg.c_str(), msg.size(), 0,
+   Starts sending the frame over UDP, no flags.
+84 |                            (sockaddr*)&peer, sizeof(peer));
+   Completes the send to the receiver's address. UDP promises
+   no delivery, so the per-frame timers cover lost packets.
+86 |                     if (sent[i] == 0)
+   Checks whether this is the frame's first transmission, to
+   log it differently from a resend.
+87 |                         cout << "Sent frame " << i % mod << endl;
+   Logs a fresh transmission of the frame.
+88 |                     else
+   Otherwise this pass is a retransmission.
+89 |                         cout << "Resent frame " << i % mod << endl;
+   Logs the selective resend of just this one frame; its
+   neighbours in the window are left alone.
+91 |                     sent[i] = nowMs();
+   Stores the send time, which starts or restarts this frame's
+   3-second timer.
+92 |                 }
+   Closes the send-or-resend branch.
+93 |             }
+   Closes the window scan.
+95 |             int r = recvfrom(s, buf, 31, 0, NULL, NULL);
+   Waits for one ACK, at most 100 ms, so control returns to the
+   window scan quickly. r is the byte count, or SOCKET_ERROR on
+   timeout.
+97 |             if (r > 0) {
+   ACK-arrived branch: at least one byte came back.
+98 |                 buf[r] = '\0';
+   NUL-terminates the ACK text so stoi() can parse it safely.
+99 |                 int ack = stoi(buf);
+   Parses the ACK number. A Selective Repeat ACK names one
+   specific frame, the one the receiver actually got.
+101 |                 int d = (ack - base % mod + mod) % mod;
+   Measures how far the ACK sits ahead of base on the wrapped
+   sequence circle; the inner + mod before the final % handles
+   wraparound.
+102 |                 int i = base + d;
+   Turns that distance into the absolute index of the frame
+   being acknowledged.
+104 |                 if (d < window && i < n) {
+   Accepts the ACK only if the frame lies inside the current
+   window and belongs to this transfer, which filters stale and
+   out-of-window ACKs.
+105 |                     acked[i] = true;
+   Marks that one frame as confirmed. The window does not slide
+   here; SR confirms each frame on its own and slides at line 110.
+106 |                     cout << "ACK " << ack << " received\n";
+   Logs the accepted ACK.
+107 |                 }
+   Closes the ACK-accept branch.
+108 |             }
+   Closes the ACK-arrived branch.
+110 |             while (base < n && acked[base])
+   Tests whether the frame at the window's lower edge is
+   confirmed, and keeps testing while it is.
+111 |                 base++;
+   Slides the window forward over each confirmed frame in turn,
+   possibly jumping several slots when ACKs line up.
+112 |         }
+   Closes the sender loop; it ends when base reaches n.
+113 |     }
+   Closes the sender branch.
+114 |     else {
+   Receiver branch, lines 115 to 165; it runs until the process
+   is stopped.
+115 |         bool received[256] = {};
+   The out-of-order buffer as flags: received[frame] is true
+   while that sequence number is held, waiting for in-order
+   delivery. Size 256 covers the largest sequence space.
+116 |         bool lost = false;
+   Arms a one-shot fault: the first frame numbered 1 is dropped,
+   so a selective resend shows in the log.
+117 |         int expected = 0;
+   The sequence number the receiver will deliver next, starting
+   at 0.
+118 |         cout << "Waiting for sender..." << endl;
+   Tells the user the receive loop is live.
+120 |         while (true) {
+   Endless receive loop; the receiver never learns n.
+121 |             int r = recvfrom(s, buf, 31, 0, NULL, NULL);
+   Blocks until a frame packet arrives. No timeout is set on the
+   receiver, so it simply waits.
+123 |             if (r <= 0)
+   Checks for a failed or empty receive.
+124 |                 continue;
+   Ignores the bad receive and waits for the next packet.
+126 |             buf[r] = '\0';
+   NUL-terminates the packet text for parsing.
+127 |             int frame, mod;
+   Will hold the parsed sequence number and the announced
+   sequence space size.
+128 |             istringstream packet(buf);
+   Wraps the packet text in an input stream so >> can parse the
+   two numbers.
+129 |             if (!(packet >> frame >> mod) || mod < 2 || mod > 256 ||
+   First half of validation: both fields parse and mod lies
+   between 2 and 256.
+130 |                 (mod & (mod - 1)) != 0 || frame < 0 || frame >= mod)
+   Second half: mod is a power of two, tested by clearing its
+   lowest set bit, and frame lies inside the sequence space.
+131 |                 continue;
+   Drops any malformed packet quietly, the way a data-link
+   receiver treats corrupted frames.
+132 |             int window = mod / 2;
+   The receiver window is also half the sequence space, so a
+   frame is acceptable only within mod/2 of expected.
+134 |             if (frame == 1 && !lost) {
+   One-time loss simulation, fired by the first frame numbered 1.
+135 |                 cout << "Frame 1 lost\n";
+   Announces the injected frame loss.
+136 |                 lost = true;
+   Disarms the flag so the resent frame 1 is accepted later.
+137 |                 continue;
+   Skips the buffering and the ACK below. The sender's timer for
+   frame 1 then expires and it resends only that one frame.
+138 |             }
+   Closes the loss-simulation branch.
+140 |             int d = (frame - expected + mod) % mod;
+   Computes how far the frame sits ahead of expected on the
+   wrapped circle; the + mod before the final % keeps the
+   subtraction non-negative.
+142 |             if (d < window) {
+   Acceptance test: only frames inside the receive window are
+   buffered; frames outside it are ignored but still ACKed below.
+144 |                 received[frame] = true;
+   Buffers the frame by setting its flag. A duplicate arrival
+   just sets the same flag again, harmlessly.
+146 |                 cout << "Received frame " << frame << endl;
+   Logs acceptance of the frame.
+148 |                 if (frame != expected)
+   Checks whether the frame arrived out of order.
+149 |                     cout << "Buffered frame " << frame << endl;
+   Logs that the frame is held in the buffer. This out-of-order
+   buffering is what separates Selective Repeat from Go-Back-N,
+   which would discard the frame.
+151 |                 while (received[expected]) {
+   Delivery loop: runs while the frame expected next is already
+   held in the buffer, possibly several in a row.
+152 |                     cout << "Delivered frame " << expected << endl;
+   Logs handing the buffered frame up to the upper layer in
+   order.
+154 |                     received[expected] = false;
+   Clears the buffer slot as the frame leaves.
+155 |                     expected = (expected + 1) % mod;
+   Advances expected, wrapping back to 0 at the sequence space
+   size.
+156 |                 }
+   Closes the in-order delivery loop.
+157 |             }
+   Closes the in-window acceptance branch.
+159 |             string ack = to_string(frame);
+   Builds the ACK text from the frame's own number. Selective
+   Repeat ACKs are per-frame, not cumulative, so one ACK clears
+   exactly one timer at the sender.
+161 |             sendto(s, ack.c_str(), ack.size(), 0,
+   Starts sending the ACK back to the sender, no flags.
+162 |                    (sockaddr*)&peer, sizeof(peer));
+   Completes the send to the sender's mirrored address. A frame
+   received outside the window is still ACKed here, which lets a
+   stalled sender timer clear.
+163 |             cout << "ACK " << ack << " sent" << endl;
+   Logs the ACK going out.
+164 |         }
+   Closes the receiver loop.
+165 |     }
+   Closes the receiver branch.
+167 |     closesocket(s);
+   Releases the socket and frees its port.
+168 |     WSACleanup();
+   Unloads the Winsock DLL and releases what WSAStartup() took.
+169 | }
+   Ends main() and the program.

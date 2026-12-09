@@ -1,0 +1,519 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+CN Lab Exam - ass11 - line by line code explanation
+Files covered: client.cpp, server.cpp
+Each entry: the real line number in the source file, the exact code
+from that line, and the explanation indented underneath. Blank source
+lines are skipped; every other line gets an entry.
+
+==============================================================
+client.cpp (87 lines)
+==============================================================
+What it does: TCP calculator client. It connects to the loopback server on
+port 8080 and asks for arithmetic or trigonometric mode. It validates the
+input locally and assembles one request line, such as + 3 5 or sin 30,
+appends a newline and sends it. It prints the result string the server
+sends back.
+--------------------------------------------------------------
+
+1 | #include <winsock2.h>
+   Brings in the Winsock 2 API: socket, connect, send, recv, closesocket,
+   WSAStartup, WSACleanup and the sockaddr types.
+
+2 | #include <iostream>
+   Brings in cin and cout for prompts, errors and the result.
+
+3 | #include <string>
+   Brings in std::string for the operator and the request text.
+
+4 | #include <sstream>
+   Brings in ostringstream, used to assemble the request line.
+
+5 | using namespace std;
+   Drops the std:: prefix on string, cin, cout and ostringstream.
+
+7 | int main() {
+   Entry point of the calculator client.
+
+8 |     WSADATA w;
+   Declares the struct that WSAStartup() fills with Winsock details.
+
+9 |     WSAStartup(MAKEWORD(2, 2), &w);
+   Loads the Winsock 2.2 DLL, requesting version 2.2. All later socket
+   calls depend on it.
+
+11 |     SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
+   Creates a TCP socket over IPv4.
+
+13 |     sockaddr_in addr{};
+   Declares and value-initializes the IPv4 address struct: family, port and
+   the server address.
+
+14 |     addr.sin_family = AF_INET;
+   Sets the address family to IPv4.
+
+15 |     addr.sin_port = htons(8080);
+   Stores port 8080 in network byte order. htons() converts the host word
+   to the big-endian order the network uses.
+
+16 |     addr.sin_addr.s_addr = inet_addr("127.0.0.1");
+   Targets the loopback address, so the server must run on this same
+   machine.
+
+18 |     if (connect(s, (sockaddr*)&addr, sizeof(addr)) < 0) {
+   Opens the TCP connection. The cast supplies the generic sockaddr pointer
+   connect() expects; a negative return, SOCKET_ERROR, means failure.
+
+19 |         cout << "Connection failed";
+   Reports the server was unreachable.
+
+20 |         closesocket(s);
+   Releases the socket.
+
+21 |         WSACleanup();
+   Unloads the Winsock DLL.
+
+22 |         return 1;
+   Exits with a failure code.
+
+23 |     }
+   Closes the connect error branch.
+
+25 |     int choice;
+   Stores the mode pick: 1 arithmetic, 2 trigonometric.
+
+26 |     string op;
+   Holds the operator symbol or the function name.
+
+27 |     double a, b;
+   a holds the first operand or the angle, b the second arithmetic operand.
+
+28 |     ostringstream message;
+   A string stream that assembles the request line.
+
+29 |     cout << "1. Arithmetic\n2. Trigonometric\nEnter choice: ";
+   Asks the user to pick a mode.
+
+30 |     if (!(cin >> choice) || (choice != 1 && choice != 2)) {
+   Reads the choice and rejects anything that is not a number, or is not
+   exactly 1 or 2.
+
+31 |         cout << "Invalid choice\n";
+   Reports the rejection.
+
+32 |         closesocket(s);
+   Releases the socket before exiting.
+
+33 |         WSACleanup();
+   Unloads Winsock.
+
+34 |         return 1;
+   Exits with a failure code.
+
+35 |     }
+   Closes the choice check.
+
+37 |     if (choice == 1) {
+   Runs the arithmetic branch.
+
+38 |         cout << "Enter operator (+, -, *, /): ";
+   Prompts for the operator symbol.
+
+39 |         cin >> op;
+   Reads the operator as text, for example "+".
+
+40 |         if (op != "+" && op != "-" && op != "*" && op != "/") {
+   Accepts only the four basic operators; anything else is rejected.
+
+41 |             cout << "Invalid operator\n";
+   Reports the operator was rejected.
+
+42 |             closesocket(s);
+   Releases the socket.
+
+43 |             WSACleanup();
+   Unloads Winsock.
+
+44 |             return 1;
+   Exits with a failure code.
+
+45 |         }
+   Closes the operator check.
+
+46 |         cout << "Enter first operand: ";
+   Prompts for the left operand.
+
+47 |         cin >> a;
+   Reads the first number.
+
+48 |         cout << "Enter second operand: ";
+   Prompts for the right operand.
+
+49 |         cin >> b;
+   Reads the second number.
+
+50 |         if (cin) message << op << " " << a << " " << b;
+   If both reads succeeded, assembles the request as "operator first
+   second", for example "+ 3 5".
+
+51 |     }
+   Closes the arithmetic branch.
+
+52 |     else {
+   Runs the trigonometric branch for choice 2.
+
+53 |         cout << "Enter function (sin, cos, tan): ";
+   Prompts for the function name.
+
+54 |         cin >> op;
+   Reads the function as text.
+
+55 |         if (op != "sin" && op != "cos" && op != "tan") {
+   Accepts only sin, cos and tan.
+
+56 |             cout << "Invalid function\n";
+   Reports the function was rejected.
+
+57 |             closesocket(s);
+   Releases the socket.
+
+58 |             WSACleanup();
+   Unloads Winsock.
+
+59 |             return 1;
+   Exits with a failure code.
+
+60 |         }
+   Closes the function check.
+
+61 |         cout << "Enter angle in degrees: ";
+   Prompts for the angle.
+
+62 |         cin >> a;
+   Reads the angle into a.
+
+63 |         if (cin) message << op << " " << a;
+   If the read succeeded, assembles the request as "function angle", for
+   example "sin 30".
+
+64 |     }
+   Closes the trigonometric branch.
+
+65 |     if (!cin) {
+   Catches a failed numeric read from either branch.
+
+66 |         cout << "Invalid number\n";
+   Reports the number was bad.
+
+67 |         closesocket(s);
+   Releases the socket.
+
+68 |         WSACleanup();
+   Unloads Winsock.
+
+69 |         return 1;
+   Exits with a failure code.
+
+70 |     }
+   Closes the stream-state check.
+
+71 |     string request = message.str();
+   Copies the assembled request text out of the stream.
+
+73 |     request += '\n';
+   Appends a newline. The server reads until this character, so it marks
+   the end of the request.
+
+74 |     send(s, request.c_str(), request.size(), 0);
+   Sends the whole request including the newline. c_str() gives the char
+   buffer, size() the byte count.
+
+76 |     char buffer[1024];
+   Holds the reply chunks from the server.
+
+77 |     int n;
+   Stores how many bytes recv() returned.
+
+79 |     cout << "Result: ";
+   Prints the label before the value.
+
+81 |     while ((n = recv(s, buffer, 1024, 0)) > 0)
+   Receives the result in chunks of up to 1024 bytes. recv() returns 0 when
+   the server closes the connection, which ends the loop.
+
+82 |         cout.write(buffer, n);
+   Writes exactly the n bytes received, with no added newline.
+
+84 |     cout << endl;
+   Ends the output line.
+
+85 |     closesocket(s);
+   Releases the socket.
+
+86 |     WSACleanup();
+   Unloads the Winsock DLL.
+
+87 | }
+   Ends main().
+
+==============================================================
+server.cpp (82 lines)
+==============================================================
+What it does: TCP calculator server. It binds port 8080 on all interfaces
+and loops forever, serving one client at a time. It reads each request one
+character at a time until the newline that ends it, then calculate() parses
+it with a stringstream and returns sin, cos or tan of a degree angle, or an
+arithmetic result. It logs the line, sends the result back and closes the
+connection.
+--------------------------------------------------------------
+
+1 | #include <winsock2.h>
+   Brings in the Winsock 2 API: socket, bind, listen, accept, recv, send,
+   closesocket, WSAStartup and the sockaddr types.
+
+2 | #include <iostream>
+   Brings in cin, cout and cerr for status and error messages.
+
+3 | #include <sstream>
+   Brings in stringstream for parsing the request line.
+
+4 | #include <string>
+   Brings in std::string for the request and result text.
+
+5 | #include <cmath>
+   Brings in sin, cos, tan and acos used by the calculator.
+
+6 | using namespace std;
+   Drops the std:: prefix throughout the file.
+
+8 | string calculate(string request) {
+   Defines the function that turns one request line into a result string.
+
+9 |     stringstream ss(request);
+   Wraps the request text in a stream so operator >> can parse it token by
+   token.
+
+10 |     string op;
+   Holds the first token, an operator or a function name.
+
+11 |     double a, b;
+   Hold the numbers parsed from the request.
+
+13 |     if (!(ss >> op >> a))
+   Reads the operator and the first number. If either read fails, the
+   request does not match the expected format.
+
+14 |         return "Invalid input";
+   Returns the error string "Invalid input" when the request does not
+   parse.
+
+16 |     double rad = a * acos(-1) / 180;
+   Converts the angle a from degrees to radians. acos(-1) equals pi, so
+   this computes a times pi divided by 180; the <cmath> trig functions take
+   radians.
+
+18 |     if (op == "sin") return to_string(sin(rad));
+   For sin, returns the sine of the converted angle formatted by
+   to_string().
+
+19 |     if (op == "cos") return to_string(cos(rad));
+   For cos, returns the cosine of the angle.
+
+20 |     if (op == "tan") {
+   Opens the tangent case, which needs a domain check.
+
+21 |         if (abs(cos(rad)) < 1e-12)
+   Tangent is undefined where cosine is zero, at 90 and 270 degrees; a
+   cosine smaller than 1e-12 counts as zero.
+
+22 |             return "Undefined";
+   The reply "Undefined" for angles where the tangent does not exist.
+
+23 |         return to_string(tan(rad));
+   Otherwise returns the tangent of the angle.
+
+24 |     }
+   Closes the tan case.
+
+26 |     if (!(ss >> b)) return "Enter two numbers";
+   Returns the hint string "Enter two numbers" when the second operand is
+   missing.
+
+28 |     if (op == "+") return to_string(a + b);
+   Returns the sum for addition.
+
+29 |     if (op == "-") return to_string(a - b);
+   Returns the difference for subtraction.
+
+30 |     if (op == "*") return to_string(a * b);
+   Returns the product for multiplication.
+
+31 |     if (op == "/") {
+   Opens the division case, which needs a zero check.
+
+32 |         if (b == 0) return "Division by zero";
+   Rejects division by zero with the string "Division by zero" instead of a
+   number.
+
+33 |         return to_string(a / b);
+   Returns the quotient.
+
+34 |     }
+   Closes the division case.
+
+36 |     return "Invalid operation";
+   The fallback string "Invalid operation" when the operator matches
+   nothing above.
+
+37 | }
+   Ends calculate().
+
+39 | int main() {
+   Entry point of the calculator server.
+
+40 |     WSADATA w;
+   Declares the struct that WSAStartup() fills with Winsock details.
+
+41 |     WSAStartup(MAKEWORD(2, 2), &w);
+   Loads the Winsock 2.2 DLL.
+
+43 |     SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
+   Creates the listening TCP socket over IPv4.
+
+45 |     sockaddr_in addr{};
+   Declares and value-initializes the IPv4 address struct.
+
+46 |     addr.sin_family = AF_INET;
+   Sets the address family to IPv4.
+
+47 |     addr.sin_port = htons(8080);
+   Stores port 8080 in network byte order via htons().
+
+48 |     addr.sin_addr.s_addr = INADDR_ANY;
+   Binds to every interface of this machine, so clients can connect on any
+   local IP.
+
+50 |     if (bind(s, (sockaddr*)&addr, sizeof(addr)) == SOCKET_ERROR) {
+   Registers the address and port on the socket. SOCKET_ERROR (-1) usually
+   means the port is already taken, for example by another server still
+   running.
+
+51 |         cerr << "Cannot bind port 8080. Close the other server first." << endl;
+   Prints the bind failure on the error stream cerr, so the operator knows
+   what to fix.
+
+52 |         closesocket(s);
+   Releases the socket.
+
+53 |         WSACleanup();
+   Unloads Winsock.
+
+54 |         return 1;
+   Exits with a failure code.
+
+55 |     }
+   Closes the bind error branch.
+
+56 |     listen(s, 1);
+   Marks the socket as passive with a backlog of 1 pending connection.
+
+58 |     cout << "Server ready\n";
+   Signals that the server is accepting connections.
+
+60 |     while (true) {
+   Server main loop. Each pass serves one client request, then the loop
+   waits for the next client, forever.
+
+61 |         SOCKET c = accept(s, NULL, NULL);
+   Blocks until a client connects and returns a socket for that one
+   conversation. The NULLs decline the client's address information.
+
+63 |         if (c == INVALID_SOCKET) break;
+   accept() failed and returned an invalid handle, so the loop stops
+   instead of using it.
+
+65 |         string request;
+   Accumulates the characters of the incoming request.
+
+66 |         char ch;
+   Holds one byte at a time from recv().
+
+68 |         while (recv(c, &ch, 1, 0) == 1 && ch != '\n')
+   Reads exactly one byte per call until it sees the newline that ends the
+   request. The newline marks the boundary, so no fixed length is needed.
+
+69 |             request += ch;
+   Appends each received byte to the request string.
+
+71 |         string result = calculate(request);
+   Passes the finished line to the calculator and gets the result text
+   back.
+
+73 |         cout << request << " = " << result << endl;
+   Logs the request and its result on the server console.
+
+75 |         send(c, result.c_str(), result.size(), 0);
+   Sends the result string to the client on the accepted socket.
+
+77 |         closesocket(c);
+   Ends this client's session. Closing the socket makes the client's recv()
+   loop stop, since recv() returns 0.
+
+78 |     }
+   Closes the accept loop.
+
+80 |     closesocket(s);
+   Releases the listening socket after the loop breaks.
+
+81 |     WSACleanup();
+   Unloads the Winsock DLL.
+
+82 | }
+   Ends main().

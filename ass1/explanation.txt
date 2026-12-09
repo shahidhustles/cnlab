@@ -1,0 +1,345 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+CN Lab Exam - ass1 - line by line code explanation
+Files covered: main.cpp
+Each entry: the real line number in the source file, the exact code
+from that line, and the explanation indented underneath. Blank source
+lines are skipped; every other line gets an entry.
+
+==============================================================
+main.cpp (150 lines)
+==============================================================
+What it does: Menu-driven line coder. main() reads a bit string, validates
+              it, and shows a menu of seven line coding schemes. The chosen
+              encoding function fills an int array with the signal level
+              for each half-bit, two entries per bit, and then draw()
+              prints the waveform as three ASCII rows for levels 1, 0 and
+              -1. There is no networking here, it is pure
+              digital-to-digital encoding.
+--------------------------------------------------------------
+1 | #include <iostream>
+   Pulls in cin, cout and endl for reading the bits and printing the
+   waveform.
+2 | #include <string>
+   Pulls in std::string, which holds the bit string typed at the prompt.
+3 | using namespace std;
+   Drops the std:: prefix so cin, cout and string can be used without
+   qualifying.
+5 | // Common drawing function
+   Comment: marks draw() as the shared waveform printer every scheme uses.
+6 | void draw(int a[], int n) {
+   Defines draw(). a holds one signal level per half-bit and n counts the
+   filled entries; the function prints the waveform.
+7 |     for (int r = 1; r >= -1; r--) {
+   Prints one row per signal level, top to bottom: 1, then 0, then -1.
+8 |         cout << (r >= 0 ? " " : "") << r << " : ";
+   Prints the row label. The space pads the single digit levels so 1 and 0
+   line up with -1, then come the level number and ' : '.
+10 |         for (int i = 0; i < n; i++) {
+   Walks every half-bit entry in the levels array for this row.
+11 |             int next = (i < n-1) ? a[i+1] : a[i];
+   Saves the level that follows this one, or repeats the last one at the
+   final entry, so a level change ahead can be drawn as an edge.
+13 |             cout << (a[i] == r ? "--" : "  ");
+   Prints '--' when this entry sits at the row's level, spaces otherwise.
+   This draws the horizontal segment of the wave.
+15 |             if (a[i] == next)
+   Checks whether the level holds steady into the next entry.
+16 |                 cout << (a[i] == r ? "-" : " ");
+   No transition, so extends the run with '-' on the matching row and
+   prints a space on the other rows.
+17 |             else if ((a[i]-r)*(next-r) <= 0)
+   There is a level change ahead. This product is at or below zero when row
+   r sits between the two levels or equals one of them, so the crossing
+   touches this row.
+18 |                 cout << "|";
+   Draws the vertical edge where the transition crosses row r.
+19 |             else
+   Covers a level change that skips over this row entirely.
+20 |                 cout << " ";
+   Prints a space, since both levels sit on the same side of row r.
+21 |         }
+   Closes the loop over the levels array.
+22 |         cout << endl;
+   Ends this level's row.
+23 |     }
+   Closes the loop over the three levels.
+24 | }
+   Closes draw().
+26 | // 1. Unipolar NRZ
+   Comment: labels the first menu scheme.
+27 | void unipolarNRZ(string s, int a[], int &n) {
+   Defines the unipolar NRZ encoder. n is passed by reference so the
+   function can grow the shared array length in main().
+28 |     for (char c : s) {
+   Walks the input string one bit at a time.
+29 |         int b = c - '0';
+   Turns the character '0' or '1' into the integer 0 or 1 by subtracting
+   the character code of '0'.
+30 |         a[n++] = b;
+   Stores the bit's level and advances n. Unipolar rule: 1 goes out at
+   level 1 and 0 at level 0, so the wave never goes negative.
+31 |         a[n++] = b;
+   Stores the same level again for the second half of the bit. Two entries
+   per bit widen the drawing, and the level holds for the whole bit, the
+   non-return-to-zero part.
+32 |     }
+   Closes the per-bit loop.
+33 | }
+   Closes unipolarNRZ().
+35 | // 2. Polar NRZ-L
+   Comment: labels the second scheme.
+36 | void polarNRZL(string s, int a[], int &n) {
+   Defines the polar NRZ-L encoder with the same array and length
+   parameters as before.
+37 |     for (char c : s) {
+   Walks each input bit.
+38 |         int level = (c == '1') ? 1 : -1;
+   NRZ-L rule: the level follows the bit itself, +1 for 1 and -1 for 0. L
+   stands for level.
+39 |         a[n++] = level;
+   Stores the level for the first half of the bit.
+40 |         a[n++] = level;
+   Stores it again for the second half, so the bit holds one level with no
+   return to zero.
+41 |     }
+   Closes the per-bit loop.
+42 | }
+   Closes polarNRZL().
+44 | // 3. Polar NRZ-I
+   Comment: labels the third scheme. The I in NRZ-I stands for inverted on
+   a 1.
+45 | void polarNRZI(string s, int a[], int &n) {
+   Defines the polar NRZ-I encoder.
+46 |     int level = -1;
+   Fixes the starting level at -1. NRZ-I encodes data in level changes, so
+   the wave needs a known starting point.
+48 |     for (char c : s) {
+   Walks each input bit.
+49 |         if (c == '1')
+   NRZ-I rule: a 1 inverts the current level, a 0 leaves it alone.
+50 |             level = -level;
+   Flips the level for this 1. A 0 skips this and keeps the level.
+52 |         a[n++] = level;
+   Stores the level for the first half of the bit.
+53 |         a[n++] = level;
+   Stores it again for the second half, so any inversion shows up as a jump
+   at the bit boundary.
+54 |     }
+   Closes the per-bit loop.
+55 | }
+   Closes polarNRZI().
+57 | // 4. Polar RZ
+   Comment: labels the fourth scheme.
+58 | void polarRZ(string s, int a[], int &n) {
+   Defines the polar RZ encoder.
+59 |     for (char c : s) {
+   Walks each input bit.
+60 |         int level = (c == '1') ? 1 : -1;
+   Picks the bit's level for the first half of the bit, +1 for 1 and -1 for
+   0.
+61 |         a[n++] = level;
+   Stores that level for the first half of the bit.
+62 |         a[n++] = 0;
+   RZ rule: the signal returns to zero level for the second half of every
+   bit, which is what return-to-zero means.
+63 |     }
+   Closes the per-bit loop.
+64 | }
+   Closes polarRZ().
+66 | // 5. Bipolar AMI
+   Comment: labels the fifth scheme, alternate mark inversion.
+67 | void bipolarAMI(string s, int a[], int &n) {
+   Defines the bipolar AMI encoder.
+68 |     int level = 1;
+   Starts the mark level at +1; successive 1s must alternate polarity, so a
+   starting polarity is needed.
+70 |     for (char c : s) {
+   Walks each input bit.
+71 |         if (c == '1') {
+   AMI rule: a 1, the mark, is sent at the current mark level, a 0 at zero
+   level.
+72 |             a[n++] = level;
+   Stores the mark level for the first half of this 1.
+73 |             a[n++] = level;
+   Stores it again for the second half.
+74 |             level = -level;
+   Flips the mark level so the next 1 takes the opposite polarity, the
+   alternation AMI is named for.
+75 |         }
+   Closes the branch for a 1 bit.
+76 |         else {
+   Covers a 0 bit.
+77 |             a[n++] = 0;
+   A 0 is sent at zero level, first half.
+78 |             a[n++] = 0;
+   Zero level again for the second half.
+79 |         }
+   Closes the branch for a 0 bit.
+80 |     }
+   Closes the per-bit loop.
+81 | }
+   Closes bipolarAMI().
+83 | // 6. Manchester (IEEE)
+   Comment: labels the sixth scheme under the IEEE convention.
+84 | void manchester(string s, int a[], int &n) {
+   Defines the Manchester encoder.
+85 |     for (char c : s) {
+   Walks each input bit.
+86 |         int level = (c == '1') ? -1 : 1;
+   Manchester rule, IEEE convention: a 1 starts the bit at -1, a 0 starts
+   it at +1.
+87 |         a[n++] = level;
+   Stores the first half of the bit at that level.
+88 |         a[n++] = -level;
+   Stores the opposite level for the second half, forcing the mid-bit
+   transition that every Manchester bit has.
+89 |     }
+   Closes the per-bit loop.
+90 | }
+   Closes manchester().
+92 | // 7. Differential Manchester
+   Comment: labels the seventh scheme.
+93 | void diffManchester(string s, int a[], int &n) {
+   Defines the differential Manchester encoder.
+94 |     int level = -1;
+   Fixes the starting level at -1. This scheme encodes in the presence or
+   absence of a transition at the bit boundary, so a start level is needed.
+96 |     for (char c : s) {
+   Walks each input bit.
+97 |         if (c == '0')
+   Differential Manchester rule: a 0 forces a level change at the start of
+   the bit, a 1 keeps the level.
+98 |             level = -level;
+   Flips the level for this 0; for a 1 the level carries over unchanged.
+100 |         a[n++] = level;
+   Stores the level for the first half of the bit.
+102 |         level = -level;
+   Flips the level unconditionally, so the second half always differs from
+   the first and the mid-bit transition appears.
+104 |         a[n++] = level;
+   Stores the flipped level for the second half of the bit.
+105 |     }
+   Closes the per-bit loop.
+106 | }
+   Closes diffManchester().
+108 | // Menu-driven main function
+   Comment: marks the start of the menu driver.
+109 | int main() {
+   Entry point of the program.
+110 |     string s;
+   Declares the string that will hold the input bits.
+111 |     int a[200], n = 0, ch;
+   Declares the levels array with room for 200 half-bits, enough for 100
+   bits at two entries each, the filled length n, and the menu choice.
+113 |     cout << "Enter bits: ";
+   Prompts for the bit string.
+114 |     cin >> s;
+   Reads one whitespace-delimited token into s.
+116 |     if (s.length() > 100 ||
+   First half of the input check: more than 100 bits would need more than
+   the 200 array slots.
+117 |         s.find_first_not_of("01") != string::npos) {
+   Second half of the check: find_first_not_of() returns npos only when
+   every character is a 0 or 1, so any other character fails here.
+118 |         cout << "Invalid binary input";
+   Prints the rejection message.
+119 |         return 0;
+   Exits without encoding anything.
+120 |     }
+   Closes the validation if.
+122 |     cout << "\n1. Unipolar NRZ\n";
+   Menu line for scheme 1.
+123 |     cout << "2. Polar NRZ-L\n";
+   Menu line for scheme 2.
+124 |     cout << "3. Polar NRZ-I\n";
+   Menu line for scheme 3.
+125 |     cout << "4. Polar RZ\n";
+   Menu line for scheme 4.
+126 |     cout << "5. Bipolar AMI\n";
+   Menu line for scheme 5.
+127 |     cout << "6. Manchester\n";
+   Menu line for scheme 6.
+128 |     cout << "7. Differential Manchester\n";
+   Menu line for scheme 7.
+130 |     cout << "\nEnter choice: ";
+   Prompts for the scheme number.
+131 |     cin >> ch;
+   Reads the choice.
+133 |     switch (ch) {
+   Dispatches on the chosen scheme, each case runs one encoder.
+134 |         case 1: unipolarNRZ(s, a, n); break;
+   Encodes with unipolar NRZ, then breaks out of the switch.
+135 |         case 2: polarNRZL(s, a, n); break;
+   Encodes with polar NRZ-L, then breaks out of the switch.
+136 |         case 3: polarNRZI(s, a, n); break;
+   Encodes with polar NRZ-I, then breaks out of the switch.
+137 |         case 4: polarRZ(s, a, n); break;
+   Encodes with polar RZ, then breaks out of the switch.
+138 |         case 5: bipolarAMI(s, a, n); break;
+   Encodes with bipolar AMI, then breaks out of the switch.
+139 |         case 6: manchester(s, a, n); break;
+   Encodes with Manchester, then breaks out of the switch.
+140 |         case 7: diffManchester(s, a, n); break;
+   Encodes with differential Manchester, then breaks out of the switch.
+142 |         default:
+   Covers any other number.
+143 |             cout << "Invalid choice";
+   Prints the rejection message.
+144 |             return 0;
+   Exits without drawing.
+145 |     }
+   Closes the switch.
+147 |     draw(a, n);
+   Prints the waveform the chosen encoder filled.
+149 |     return 0;
+   Ends the program with success status.
+150 | }
+   Closes main().

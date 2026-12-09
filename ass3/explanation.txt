@@ -1,0 +1,341 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+CN Lab Exam - ass3 - line by line code explanation
+Files covered: client.cpp, server.cpp
+Each entry: the real line number in the source file, the exact code
+from that line, and the explanation indented underneath. Blank source
+lines are skipped; every other line gets an entry.
+
+==============================================================
+client.cpp (61 lines)
+==============================================================
+What it does: Sender side of a Hamming code exchange over TCP. The client
+              reads a data bit string and computes the Hamming codeword,
+              placing data bits at non-power-of-two positions and parity
+              bits at power-of-two positions, then prints it. You type the
+              codeword back, optionally with one bit changed, and the
+              client sends that to the server at 127.0.0.1 on port 8080. It
+              then prints the verdict the server sends back.
+--------------------------------------------------------------
+1 | #include <iostream>
+   Pulls in cin and cout for the prompts and for printing the server's
+   reply.
+2 | #include <string>
+   Pulls in std::string for the data and frame strings.
+3 | #include <winsock2.h>
+   Pulls in the Winsock 2 API: socket, connect, send, recv, closesocket,
+   WSACleanup and the rest. This header makes the program Windows-only.
+4 | using namespace std;
+   Drops the std:: prefix.
+6 | int main() {
+   Entry point; the whole client runs inline in main().
+7 |     string data, frame;
+   Declares the two strings: data holds the bits you type first, frame
+   holds the possibly modified copy that is sent.
+8 |     cout << "Enter data: ";
+   Prompts for the data bits.
+9 |     cin >> data;
+   Reads one token into data.
+11 |     int m = data.size(), r = 0;
+   Stores the data bit count in m and starts the parity bit count r at
+   zero.
+13 |     while ((1 << r) < m+r+1)
+   Finds the smallest r with 2^r at least m+r+1, the Hamming rule for how
+   many parity bits m data bits need. 1 << r is 2^r.
+14 |         r++;
+   Increments r until the condition above is satisfied.
+16 |     int n = m+r;
+   Sets n, the total codeword length: m data bits plus r parity bits.
+17 |     int h[20] = {0};
+   Declares the codeword array, zero-initialized. Hamming positions run
+   from 1 to n, so index 0 stays unused.
+19 |     // Place data bits
+   Comment: the next loop drops data bits into their slots.
+20 |     for (int i=1, j=0; i<=n; i++)
+   Walks codeword positions 1 to n, with j tracking the next unconsumed
+   data bit.
+21 |         if (i & (i-1))
+   i & (i-1) is zero only for powers of two, so this is true exactly at the
+   non-power-of-two positions where data bits belong. Positions 1, 2, 4, 8
+   stay free for parity.
+22 |             h[i] = data[j++] - '0';
+   Stores the next data bit at position i and consumes it.
+24 |     // Calculate parity bits
+   Comment: the next loop computes the parity bits.
+25 |     for (int p=1; p<=n; p*=2)
+   Visits each power-of-two parity position p: 1, 2, 4, 8 and so on.
+26 |         for (int i=1; i<=n; i++)
+   Walks all positions once for this parity bit.
+27 |             if (i != p && (i & p))
+   Selects the positions p covers: i has a set bit in common with p. p
+   itself is excluded, so h[p] collects only its covered data bits.
+28 |                 h[p] ^= h[i];
+   XORs each covered bit into h[p]. Since the array started zeroed, h[p]
+   ends up as the even parity bit for its group.
+30 |     cout << "Sender bits: ";
+   Prints the label for the codeword.
+31 |     for (int i=1; i<=n; i++)
+   Walks the codeword positions in order.
+32 |         cout << h[i];
+   Prints each codeword bit.
+34 |     cout << "\nEnter modified bits: ";
+   Asks you to type the codeword back, with any one bit changed to simulate
+   a transmission error.
+35 |     cin >> frame;
+   Reads the possibly corrupted bits that will actually be sent.
+37 |     // Socket programming
+   Comment: the Winsock part starts here.
+38 |     WSADATA w;
+   Declares the WSADATA struct that WSAStartup() fills with the loaded
+   Winsock version and configuration.
+39 |     WSAStartup(MAKEWORD(2,2), &w);
+   Loads the Winsock 2.2 DLL. MAKEWORD(2,2) requests version 2.2 and w
+   receives the details. The return value is not checked here.
+41 |     SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
+   Creates a TCP socket. AF_INET is IPv4, SOCK_STREAM is TCP, and the 0
+   tells Winsock to use the default protocol for that pair.
+43 |     sockaddr_in a{};
+   Declares the server address struct, zero-initialized at declaration.
+   sockaddr_in holds the family, port and address.
+44 |     a.sin_family = AF_INET;
+   Sets the address family to IPv4, matching the socket.
+45 |     a.sin_port = htons(8080);
+   Sets the server port 8080. htons() converts 8080 from host to network
+   byte order so the bytes land correctly on the wire.
+46 |     a.sin_addr.s_addr = inet_addr("127.0.0.1");
+   Sets the destination address to 127.0.0.1. inet_addr() already returns
+   the address in network byte order, so no conversion call is needed.
+48 |     if (connect(s, (sockaddr*)&a, sizeof(a)) != 0)
+   Asks Winsock to open the TCP connection to that address. The cast adapts
+   sockaddr_in to the generic sockaddr pointer connect() takes. Zero means
+   success.
+49 |         return 1;
+   Exits with status 1 when the connection failed.
+51 |     send(s, frame.c_str(), frame.size(), 0);
+   Sends the whole frame string over the connected socket. The final 0
+   means no special flags.
+52 |     shutdown(s, SD_SEND);
+   Half-closes the sending side using the Winsock constant SD_SEND, telling
+   the server no more bytes will come. That lets the server's recv loop
+   finish.
+54 |     char b[1024];
+   Declares the receive buffer for the server's reply.
+55 |     int k;
+   Declares the variable holding how many bytes each recv() call returned.
+56 |     while ((k = recv(s, b, sizeof(b), 0)) > 0)
+   recv() reads up to 1024 bytes into b and returns the count; the loop
+   runs until the server closes the connection or an error occurs.
+57 |         cout << string(b, k);
+   Prints exactly the k bytes just received. The string(b, k) constructor
+   stops at the count, not at a zero byte.
+59 |     closesocket(s);
+   Releases the socket and its resources.
+60 |     WSACleanup();
+   Unloads the Winsock DLL and releases its resources, matching the
+   WSAStartup() call.
+61 | }
+   Closes main(). With no return statement, C++ gives main() an implicit 0.
+
+==============================================================
+server.cpp (76 lines)
+==============================================================
+What it does: Receiver side of the Hamming exchange. The server starts
+              Winsock, binds a TCP socket to port 8080 on all interfaces,
+              and waits for one client. It receives the bit string,
+              recomputes every parity group including the parity bit
+              itself, and adds the failing group positions into a syndrome
+              that names the flipped bit. The verdict, corrected bits and
+              recovered data bits are printed locally and sent back.
+--------------------------------------------------------------
+1 | #include <iostream>
+   Pulls in cout and endl for the server's own printout.
+2 | #include <string>
+   Pulls in std::string for the accumulated frame and the result text.
+3 | #include <winsock2.h>
+   Pulls in the Winsock 2 API used below: WSAStartup, socket, bind, listen,
+   accept, recv, send, closesocket and WSACleanup.
+4 | using namespace std;
+   Drops the std:: prefix.
+6 | int main() {
+   Entry point; the server sets up Winsock first, then waits for one
+   client.
+7 |     WSADATA w;
+   Declares the WSADATA struct that WSAStartup() fills with version and
+   configuration details.
+8 |     WSAStartup(MAKEWORD(2,2), &w);
+   Loads the Winsock 2.2 DLL and fills w. MAKEWORD(2,2) is the requested
+   version. The return value is not checked here.
+10 |     SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
+   Creates the listening TCP socket. AF_INET is IPv4, SOCK_STREAM is TCP,
+   and the 0 picks the default protocol for the pair.
+12 |     sockaddr_in a{};
+   Declares the local address struct, zero-initialized. sockaddr_in holds
+   the family, port and address.
+13 |     a.sin_family = AF_INET;
+   Sets IPv4 addressing, matching the socket.
+14 |     a.sin_port = htons(8080);
+   Sets the server port 8080, the same port the client connects to. htons()
+   converts it to network byte order.
+15 |     a.sin_addr.s_addr = INADDR_ANY;
+   Uses INADDR_ANY, which binds to every interface of the machine, so the
+   client can reach the server through any of its addresses.
+17 |     bind(s, (sockaddr*)&a, sizeof(a));
+   Registers the address with the socket. The cast adapts sockaddr_in to
+   the generic sockaddr pointer bind() takes. The return value is not
+   checked.
+18 |     listen(s, 1);
+   Puts the socket into passive mode with a backlog of 1, so one connection
+   can wait in queue.
+20 |     cout << "Waiting for client...\n";
+   Prints a status line so you know the server is up and waiting.
+21 |     SOCKET c = accept(s, NULL, NULL);
+   Blocks until a client connects, then returns a new socket c for that
+   connection. The NULLs say the client's address is not wanted. This
+   server serves one client, then ends.
+23 |     char b[1024];
+   Declares the buffer that receives chunks of the bit string.
+24 |     string frame;
+   Declares the string that accumulates the whole received codeword.
+25 |     int k;
+   Declares the byte count from each recv() call.
+27 |     while ((k = recv(c, b, sizeof(b), 0)) > 0)
+   recv() reads up to 1024 bytes from the client into b; the loop stops
+   when the client half-closes with shutdown() or disconnects.
+28 |         frame += string(b, k);
+   Appends exactly the k bytes just received to frame.
+30 |     // Hamming error detection
+   Comment: the syndrome computation starts.
+31 |     int n = frame.size(), h[20], error = 0;
+   n is the received codeword length, h holds its bits at 1-based
+   positions, and error accumulates the syndrome starting at 0. h is not
+   initialized here, but the next loop fills positions 1 to n before any
+   read.
+33 |     for (int i=1; i<=n; i++)
+   Walks codeword positions 1 to n.
+34 |         h[i] = frame[i-1] - '0';
+   Copies each received character into h as an integer bit, shifting the
+   string's 0-based index to the 1-based Hamming positions.
+36 |     for (int p=1; p<=n; p*=2) {
+   Visits each power-of-two parity position: 1, 2, 4, 8 and so on.
+37 |         int parity = 0;
+   Resets this group's parity accumulator.
+39 |         for (int i=1; i<=n; i++)
+   Walks all positions for this parity group.
+40 |             if (i & p)
+   Selects the positions sharing a set bit with p, exactly the group parity
+   bit p covers. Unlike the client, p itself is included in the group.
+41 |                 parity ^= h[i];
+   XORs every covered bit into parity, including h[p] itself, so parity
+   comes out 0 exactly when the group is consistent.
+43 |         if (parity)
+   Tests whether this parity group failed.
+44 |             error += p;
+   Adds p to the syndrome. With a single flipped bit, the positions of the
+   failing groups add up to that bit's position.
+45 |     }
+   Closes the loop over the parity positions.
+47 |     // Error correction
+   Comment: correction and the result text follow.
+48 |     string result;
+   Declares the string that holds the verdict printed locally and sent to
+   the client.
+50 |     if (error > n)
+   Guards the syndrome: a value past n cannot point at any bit of the
+   codeword, so no single-bit flip explains it.
+51 |         result = "Invalid syndrome";
+   Sets the verdict for an out-of-range syndrome.
+52 |     else {
+   Opens the normal handling for a syndrome within range.
+53 |         if (error) {
+   A nonzero syndrome means one bit is wrong at that position.
+54 |             result = "Error at position: " + to_string(error);
+   Names the bad bit's position in the verdict; to_string() converts the
+   number to text.
+55 |             h[error] ^= 1;
+   Flips the bit at that position. XOR with 1 toggles 0 to 1 and 1 to 0,
+   which is the correction.
+56 |         }
+   Closes the branch for a nonzero syndrome.
+57 |         else
+   Covers a zero syndrome.
+58 |             result = "No Error";
+   Sets the verdict when every parity group checked out.
+60 |         result += "\nCorrected bits: ";
+   Appends the label for the corrected codeword, starting a new line in the
+   result.
+61 |         for (int i=1; i<=n; i++)
+   Walks the codeword positions in order.
+62 |             result += char(h[i]+'0');
+   Appends each bit as a character; adding '0' turns the integers 0 and 1
+   into the characters '0' and '1'.
+64 |         result += "\nOriginal data: ";
+   Appends the label for the data bits, starting another line in the
+   result.
+65 |         for (int i=1; i<=n; i++)
+   Walks the codeword positions again.
+66 |             if (i & (i-1))
+   True only at non-power-of-two positions, the data bit slots, the same
+   test the client used to place the data bits.
+67 |                 result += char(h[i]+'0');
+   Appends the data bit as a character.
+68 |     }
+   Closes the else branch; result now holds the full verdict.
+70 |     cout << result;
+   Prints the verdict in the server's terminal.
+71 |     send(c, result.c_str(), result.size(), 0);
+   Sends the same verdict text to the client over the connected socket.
+73 |     closesocket(c);
+   Releases the client socket.
+74 |     closesocket(s);
+   Releases the listening socket.
+75 |     WSACleanup();
+   Unloads the Winsock DLL, matching the WSAStartup() call.
+76 | }
+   Closes main().

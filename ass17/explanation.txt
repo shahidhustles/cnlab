@@ -1,0 +1,224 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+CN Lab Exam - ass17 - line by line code explanation
+Files covered: main.cpp
+Each entry: the real line number in the source file, the exact code
+from that line, and the explanation indented underneath. Blank source
+lines are skipped; every other line gets an entry.
+
+==============================================================
+main.cpp (84 lines)
+==============================================================
+What it does: parses a classic pcap capture file named capture.pcap in
+the working directory and reports the fields of every TCP or UDP packet
+it contains. It skips the 24-byte global header, then for each record
+reads the 16-byte record header and the captured bytes into an array.
+Each packet is walked past the link-layer header, 14 bytes for Ethernet
+or 4 for raw IP, then the IPv4 header is read field by field and both
+ports are taken from the transport header that follows it. read4()
+assembles 4-byte values little-endian, lowest byte first, which is how a
+classic pcap stores its length fields.
+--------------------------------------------------------------
+1 | #include <iostream>
+   Includes iostream, giving cout for every report the parser prints.
+2 | #include <fstream>
+   Includes fstream, giving ifstream to open and read the capture file byte
+   by byte.
+3 | using namespace std;
+   Lets the code drop the std:: prefix.
+5 | unsigned int read4(ifstream &f) {
+   Defines read4(), a helper that reads one 4-byte field from the capture
+   file.
+6 |     unsigned int n = 0, place = 1;
+   Declares the accumulator n and the place value, which starts at 1 for
+   the least significant byte.
+8 |     for(int i = 0; i < 4; i++) {
+   Loops over the 4 bytes of the field, lowest byte first.
+9 |         n += f.get() * place;
+   Reads one byte with f.get(), scales it by the current place value and
+   adds it to n. Reading the low-order byte first is little-endian
+   assembly.
+10 |         place *= 256;
+   Multiplies the place value by 256, moving to the next byte position: 1,
+   then 256, 65536 and 16777216.
+11 |     }
+   Closes the byte loop.
+12 |     return n;
+   Returns the assembled 32-bit field value.
+13 | }
+   Closes read4().
+15 | int main() {
+   Entry point of the parser.
+16 |     ifstream f("capture.pcap", ios::binary);
+   Opens capture.pcap from the working directory in binary mode, so no byte
+   is translated on the way in.
+18 |     if(!f) {
+   Checks whether the open succeeded; ifstream converts to false when it
+   did not.
+19 |         cout << "File not found";
+   Prints the message when the capture is missing.
+20 |         return 0;
+   Exits, since there is nothing to parse.
+21 |     }
+   Closes the open check.
+23 |     f.ignore(20);
+   Skips the first 20 bytes of the 24-byte pcap global header: the magic
+   number, the version numbers, the time zone offset, the sigfigs field and
+   the snaplen.
+24 |     int link = read4(f);
+   Reads bytes 21 to 24 of the global header, the network field, which
+   names the link-layer type of the capture.
+26 |     if(link != 0 && link != 1) {
+   Accepts only link type 0 (raw IP with a 4-byte link header) and 1
+   (Ethernet). Other values, and captures written in the swapped byte
+   order, are refused.
+27 |         cout << "Unsupported format";
+   Prints the refusal message.
+28 |         return 0;
+   Exits because the parser only knows those two header layouts.
+29 |     }
+   Closes the link-type check.
+31 |     int start = (link == 1) ? 14 : 4;
+   Computes where the IP header begins in each record: 14 bytes into an
+   Ethernet frame, or 4 bytes into a raw IP record.
+32 |     int p[65536];
+   Declares the array that holds one record's captured bytes. 65536 is the
+   largest packet a classic pcap file can store.
+34 |     while(true) {
+   Starts the record loop, one pass per packet in the capture.
+35 |         f.ignore(8);
+   Skips the first 8 bytes of the 16-byte record header, the ts_sec and
+   ts_usec fields that say when the packet was captured.
+36 |         unsigned int n = read4(f);
+   Reads the incl_len field: how many bytes of the packet were actually
+   saved in this record.
+37 |         f.ignore(4);
+   Skips orig_len, the packet's original on-wire length, which can be
+   larger than the captured part.
+39 |         if(!f || n > 65536)
+   Stops the loop when the file is exhausted or the announced length does
+   not fit the buffer. Reads and skips both set the stream to false at end
+   of file.
+40 |             break;
+   Leaves the record loop at end of capture.
+42 |         for(int i = 0; i < n; i++)
+   Loops over the n captured bytes of the packet.
+43 |             p[i] = f.get();
+   Reads byte i of the record into the array. f.get() returns the byte as
+   an int.
+45 |         if(!f) break;
+   Stops when a read hit the end of the file early, meaning the capture is
+   truncated mid-record.
+47 |         if(n < start + 20)
+   Rejects packets shorter than the link header plus a minimal 20-byte IPv4
+   header.
+48 |             continue;
+   Moves on to the next record.
+50 |         if(p[start] / 16 != 4)
+   Reads the first IP header byte, p[start], and divides by 16 to keep the
+   high nibble, the IP version. Only version 4 goes on.
+51 |             continue;
+   Drops non-IPv4 packets, for example ARP frames captured on Ethernet.
+53 |         int protocol = p[start + 9];
+   Reads IP header byte 9, the protocol field. 6 identifies TCP and 17
+   identifies UDP.
+54 |         int h = (p[start] % 16) * 4;
+   Takes the low nibble of the first IP header byte, the header length
+   counted in 32-bit words, and multiplies by 4 to get bytes.
+55 |         int t = start + h;
+   Computes the offset of the transport header, which starts right after
+   the variable-length IP header.
+57 |         if(h < 20 || t + 4 > n)
+   Requires a full minimum 20-byte IP header and at least 4 bytes beyond it
+   for the port fields.
+58 |             continue;
+   Skips packets too short to read ports from.
+60 |         if(protocol != 6 && protocol != 17)
+   Keeps only TCP (protocol 6) and UDP (protocol 17) packets.
+61 |             continue;
+   Skips ICMP, IGMP and every other IP protocol.
+63 |         cout << "\nProtocol: ";
+   Starts printing this packet's report.
+64 |         cout << (protocol == 6 ? "TCP" : "UDP");
+   Prints the transport protocol name from the protocol number.
+66 |         cout << "\nSource IP: ";
+   Labels the source IP address.
+67 |         for(int i = 12; i < 16; i++)
+   Loops over IP header bytes 12 to 15, the four octets of the source
+   address.
+68 |             cout << p[start+i] << (i==15 ? "" : ".");
+   Prints the octets as a dotted quad, with a dot after every octet except
+   the last.
+70 |         cout << "\nDestination IP: ";
+   Labels the destination IP address.
+71 |         for(int i = 16; i < 20; i++)
+   Loops over IP header bytes 16 to 19, the destination address octets.
+72 |             cout << p[start+i] << (i==19 ? "" : ".");
+   Prints them in dotted-quad form as well.
+74 |         cout << "\nTTL: " << p[start+8];
+   Reads IP header byte 8, the time to live, and prints the remaining hop
+   count.
+76 |         cout << "\nSource Port: "
+   Labels the source port.
+77 |              << p[t]*256 + p[t+1];
+   Assembles the source port from the first two transport header bytes.
+   Ports sit in network byte order, so the first byte is the high byte:
+   multiply by 256 and add the second.
+79 |         cout << "\nDestination Port: "
+   Labels the destination port.
+80 |              << p[t+2]*256 + p[t+3];
+   Assembles the destination port from transport header bytes 2 and 3 the
+   same big-endian way.
+82 |         cout << "\n-------------------\n";
+   Prints a separator line between packet reports.
+83 |     }
+   Closes the record loop; the program ends after the last record.
+84 | }
+   Closes main().

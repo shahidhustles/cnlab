@@ -1,0 +1,398 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+CN Lab Exam - ass13 - line by line code explanation
+Files covered: client.cpp, server.cpp
+Each entry: the real line number in the source file, the exact code
+from that line, and the explanation indented underneath. Blank source
+lines are skipped; every other line gets an entry.
+
+==============================================================
+client.cpp (84 lines)
+==============================================================
+What it does: sends a file to a server over UDP on 127.0.0.1:8080 with
+stop-and-wait reliability. A Packet holds a 4-byte sequence number and
+up to 1024 data bytes; packet 0 carries the filename, the next packets
+carry 1024-byte chunks of the file, and a final packet with no data
+marks the end. transmit() sends one packet and waits up to 1 second for
+an ACK carrying the same sequence number, resending up to 5 times before
+it gives up. The 1-second limit comes from the SO_RCVTIMEO socket option
+set in main().
+--------------------------------------------------------------
+1 | #include <winsock2.h>
+   Includes the Winsock 2 header. It declares the socket API used here:
+   socket(), sendto(), recvfrom(), setsockopt(), closesocket() and
+   WSAStartup(), plus the sockaddr_in type.
+2 | #include <iostream>
+   Includes iostream, giving cin and cout for the filename prompt and the
+   result message.
+3 | #include <fstream>
+   Includes fstream, giving ifstream, which opens and reads the file being
+   sent.
+4 | #include <string>
+   Includes string, giving std::string for the filename.
+5 | using namespace std;
+   Lets the code write cin, cout, string and ifstream without the std::
+   prefix.
+7 | struct Packet {
+   Opens the definition of Packet, the fixed layout shared with the server.
+8 |     unsigned int seq;
+   Declares a 4-byte sequence number. It travels at the front of every
+   datagram and identifies the packet.
+9 |     char data[1024];
+   Declares the payload field, 1024 bytes. It carries the filename in
+   packet 0 and file chunks afterwards.
+10 | };
+   Closes the Packet struct definition.
+12 | bool transmit(SOCKET s, sockaddr_in addr,
+   Starts transmit(), the helper that sends one packet and waits for its
+   ACK. It receives the socket, the server address, the packet, the payload
+   size and the sequence number.
+13 |               Packet &p, int size, int &seq) {
+   Finishes the parameter list and opens the body. seq is a reference, so
+   the increment inside transmit() stays visible to the caller.
+15 |     p.seq = htonl(seq);
+   Stores the sequence number in network byte order. htonl() converts the
+   host value to big-endian, the byte order both machines agree on for the
+   wire.
+17 |     for (int i = 0; i < 5; i++) {
+   Gives the packet up to 5 attempts. Each pass is one send, and the next
+   pass is a retransmission if the ACK does not arrive in time.
+18 |         sendto(s, (char*)&p, 4 + size, 0,
+   Sends the packet as one UDP datagram. The length is 4 + size: the 4-byte
+   header plus the real payload bytes, not the whole 1028-byte struct.
+19 |                (sockaddr*)&addr, sizeof(addr));
+   Supplies the destination address. sendto() takes a sockaddr*, so the
+   sockaddr_in pointer is cast to that type.
+21 |         unsigned int ack;
+   Declares the variable that receives the 4-byte ACK value.
+23 |         if (recvfrom(s, (char*)&ack, 4, 0,
+   Waits for the ACK datagram. The 1-second SO_RCVTIMEO set in main()
+   bounds the block, so a lost ACK cannot hang the program.
+24 |                      NULL, NULL) == 4 &&
+   Passes NULL for the sender address and length because the client does
+   not need them, and checks that exactly 4 bytes arrived.
+25 |             ntohl(ack) == seq) {
+   Converts the ACK back to host byte order with ntohl() and compares it
+   with the sequence number just sent. Equality means the server accepted
+   this packet.
+27 |             seq++;
+   Advances the sequence counter, so the next transmit() call sends the
+   next number.
+28 |             return true;
+   Reports success: the packet was acknowledged.
+29 |         }
+   Closes the ACK check.
+30 |     }
+   Closes the retry loop after 5 attempts.
+32 |     return false;
+   Reports failure: no ACK arrived for any of the 5 attempts.
+33 | }
+   Closes transmit().
+35 | int main() {
+   Entry point of the client.
+36 |     WSADATA w;
+   Declares WSADATA, the struct WSAStartup() fills with version and
+   configuration details.
+37 |     WSAStartup(MAKEWORD(2, 2), &w);
+   Loads the Winsock 2.2 DLL. MAKEWORD(2, 2) packs the major and minor
+   version into one word; every socket call below needs this to have
+   succeeded.
+39 |     SOCKET s = socket(AF_INET, SOCK_DGRAM, 0);
+   Creates a UDP socket. AF_INET means IPv4, SOCK_DGRAM means datagram
+   (UDP) service, and 0 lets Winsock pick the default protocol for that
+   pair.
+41 |     sockaddr_in addr{};
+   Declares the server address; the {} value-initializes every field to
+   zero first.
+42 |     addr.sin_family = AF_INET;
+   Marks the address family as IPv4.
+43 |     addr.sin_port = htons(8080);
+   Sets the destination port. htons() converts 8080 from host byte order to
+   network byte order (big-endian).
+44 |     addr.sin_addr.s_addr = inet_addr("127.0.0.1");
+   Sets the destination address to 127.0.0.1 with inet_addr(), so the
+   server must run on the same machine.
+46 |     DWORD timeout = 1000;
+   Declares a DWORD, a 32-bit Windows unsigned integer, holding a timeout
+   of 1000 milliseconds.
+47 |     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO,
+   Begins setting a socket option. SOL_SOCKET means the option applies to
+   the socket itself rather than to a protocol level.
+48 |                (char*)&timeout, sizeof(timeout));
+   Finishes the call: the option is SO_RCVTIMEO with the 1000 ms value.
+   Receive calls on s now give up after 1 second instead of blocking
+   forever.
+50 |     string name;
+   Declares the string that holds the filename the user types.
+51 |     cout << "Enter filename: ";
+   Prompts for the file to send.
+52 |     cin >> name;
+   Reads one whitespace-delimited word into the filename.
+54 |     ifstream file(name, ios::binary);
+   Opens the named file in binary mode, so the bytes go on the wire exactly
+   as stored, with no newline translation.
+56 |     if (!file || name.size() > 1024) {
+   Rejects the run if the file failed to open or the name is longer than
+   the packet's 1024-byte data field.
+57 |         cout << "Invalid file";
+   Prints the error message.
+58 |         closesocket(s);
+   Releases the socket handle.
+59 |         WSACleanup();
+   Unloads the Winsock DLL and releases its resources.
+60 |         return 1;
+   Exits with status 1 to signal failure.
+61 |     }
+   Closes the invalid-file check.
+63 |     Packet p;
+   Declares the single packet buffer reused for every send.
+64 |     int seq = 0;
+   Starts the sequence numbers at 0. Packet 0 is the filename packet.
+66 |     // Send filename
+   Comment: the first packet carries the filename.
+67 |     name.copy(p.data, name.size());
+   Copies the filename bytes into the packet's data field. copy() writes
+   exactly name.size() bytes and no null terminator; the datagram length
+   tells the server where the name ends.
+68 |     bool ok = transmit(s, addr, p, name.size(), seq);
+   Sends packet 0, the filename. On success the server ACKs it and
+   transmit() raises seq to 1.
+70 |     // Send file contents
+   Comment: the middle packets carry the file contents.
+71 |     while (ok && file.read(p.data, 1024).gcount())
+   Reads up to 1024 bytes from the file into the packet data. gcount()
+   reports how many bytes the read actually got, so the loop stops when
+   transmit() failed or the file is exhausted.
+72 |         ok = transmit(s, addr, p, file.gcount(), seq);
+   Sends the chunk just read, passing the real byte count as the payload
+   size. A short final chunk is fine because the length travels with every
+   packet.
+74 |     // Indicate end of file
+   Comment: the last packet signals end of file.
+75 |     if (ok && !file.bad())
+   Sends the end marker only if every earlier packet was ACKed and the
+   stream saw no hard error. bad() stays false at end of file, which sets
+   failbit instead, so this check does not reject a clean finish.
+76 |         ok = transmit(s, addr, p, 0, seq);
+   Sends a 4-byte packet with no payload: just the header. The server
+   detects end of file by receiving a datagram of exactly 4 bytes.
+77 |     else
+   Runs when an earlier transmit() failed or the file stream went bad.
+78 |         ok = false;
+   Marks the whole transfer as failed.
+80 |     cout << (ok ? "File sent" : "Transfer failed");
+   Prints the outcome: success only if the filename, every chunk and the
+   end marker were all ACKed.
+82 |     closesocket(s);
+   Releases the socket.
+83 |     WSACleanup();
+   Unloads Winsock before the process exits.
+84 | }
+   Closes main().
+
+==============================================================
+server.cpp (74 lines)
+==============================================================
+What it does: receives a file over UDP on port 8080 and saves it as
+received_<name>. It runs a receive loop that accepts only the packet
+whose sequence number equals expected, writes the payload to the file,
+and echoes the sequence number back as the ACK. Packet 0 supplies the
+filename and opens the output file; a 4-byte packet with no data closes
+the file and marks the transfer done. Duplicates of the last accepted
+packet are re-ACKed so the client can stop retransmitting, and after the
+end marker a 6-second receive timeout makes recvfrom fail so the loop
+can exit.
+--------------------------------------------------------------
+1 | #include <winsock2.h>
+   Includes the Winsock 2 header for socket(), bind(), recvfrom(),
+   sendto(), setsockopt(), closesocket() and WSAStartup().
+2 | #include <iostream>
+   Includes iostream, giving cout for the status messages.
+3 | #include <fstream>
+   Includes fstream, giving ofstream, which writes the received file.
+4 | #include <string>
+   Includes string, used to build the received_<name> output path.
+5 | using namespace std;
+   Lets the code drop the std:: prefix.
+7 | struct Packet {
+   Opens the Packet definition, identical to the client's so received
+   datagram bytes land in the right fields.
+8 |     unsigned int seq;
+   Declares the 4-byte sequence number at the front of every datagram.
+9 |     char data[1024];
+   Declares the payload field: filename bytes in packet 0, file bytes
+   afterwards.
+10 | };
+   Closes the Packet struct definition.
+12 | int main() {
+   Entry point of the server.
+13 |     WSADATA w;
+   Declares WSADATA, the struct WSAStartup() fills with Winsock details.
+14 |     WSAStartup(MAKEWORD(2, 2), &w);
+   Loads the Winsock 2.2 DLL before any socket call.
+16 |     SOCKET s = socket(AF_INET, SOCK_DGRAM, 0);
+   Creates a UDP socket over IPv4: SOCK_DGRAM is datagram service.
+18 |     sockaddr_in addr{}, client{};
+   Declares two addresses, both value-initialized. addr is the local
+   address to bind; client holds the sender of each datagram that arrives.
+19 |     addr.sin_family = AF_INET;
+   Marks the local address family as IPv4.
+20 |     addr.sin_port = htons(8080);
+   Sets the local port to 8080 in network byte order with htons(), matching
+   the client's destination.
+21 |     addr.sin_addr.s_addr = INADDR_ANY;
+   Sets the local address to INADDR_ANY, which binds the socket to every
+   interface, including 127.0.0.1.
+23 |     bind(s, (sockaddr*)&addr, sizeof(addr));
+   Assigns the address to the socket. After this, datagrams sent to port
+   8080 on this machine are delivered to s.
+25 |     cout << "Waiting for file...\n";
+   Prints a message while the server waits for the first packet.
+27 |     Packet p;
+   Declares the buffer every datagram is received into.
+28 |     int len = sizeof(client);
+   Initializes len to the size of the client address struct. recvfrom()
+   takes the size by pointer and writes the actual sender size back into
+   it.
+29 |     int expected = 0;
+   Declares the sequence number the server expects next, starting at 0 for
+   the filename packet.
+30 |     ofstream file;
+   Declares the output stream. It stays closed until packet 0 supplies the
+   filename.
+31 |     bool done = false;
+   Declares the flag that goes true once the end-of-file packet is handled,
+   after which data packets are ignored.
+33 |     while (true) {
+   Starts the receive loop. It has no end condition; errors inside break
+   out of it.
+34 |         int n = recvfrom(s, (char*)&p, sizeof(p), 0,
+   Blocks until one datagram arrives and copies it into p. n is the byte
+   count received: the 4-byte header plus the payload.
+35 |                          (sockaddr*)&client, &len);
+   Records the sender's IP and port in client, so the ACK can go back to
+   exactly that address.
+37 |         if (n < 0) break;
+   Leaves the loop when recvfrom() fails. After the end-of-file packet, the
+   6-second receive timeout set later makes this fire, which is how the
+   server terminates.
+38 |         if (n < 4) continue;
+   Discards datagrams smaller than the 4-byte header and waits for the next
+   one.
+40 |         int seq = ntohl(p.seq);
+   Converts the received sequence number from network byte order to host
+   byte order with ntohl().
+42 |         if (seq == expected && !done) {
+   Accepts the packet only if it carries the expected sequence number and
+   the transfer is not finished. Any other packet is a duplicate or stale
+   and is not written.
+43 |             if (seq == 0) {
+   Recognizes packet 0, the one that carries the filename.
+44 |                 string name(p.data, n - 4);
+   Builds the filename from the n - 4 payload bytes. The two-argument
+   string constructor uses the length, so no null terminator is needed.
+45 |                 file.open("received_" + name, ios::binary);
+   Opens the output file as received_<name> in binary mode, so the payload
+   bytes are written unchanged.
+46 |             }
+   Closes the filename branch.
+47 |             else if (n == 4) {
+   Recognizes the end-of-file marker: a datagram of exactly 4 bytes, header
+   with no payload.
+48 |                 file.close();
+   Flushes and closes the received file.
+49 |                 done = true;
+   Sets the done flag, so no later packet passes the seq == expected check.
+51 |                 DWORD timeout = 6000;
+   Declares a 32-bit Windows integer holding 6000 milliseconds.
+52 |                 setsockopt(s, SOL_SOCKET, SO_RCVTIMEO,
+   Begins setting the SO_RCVTIMEO socket option at the SOL_SOCKET level.
+53 |                            (char*)&timeout, sizeof(timeout));
+   Finishes the call: receives on s now time out after 6 seconds. That lets
+   recvfrom() fail once the transfer is over instead of blocking forever.
+55 |                 cout << "File received\n";
+   Prints the completion message.
+56 |             }
+   Closes the end-of-file branch.
+57 |             else {
+   Handles the remaining case: a normal data chunk.
+58 |                 file.write(p.data, n - 4);
+   Appends the payload to the file. The byte count is n - 4 because the
+   first 4 bytes of the datagram are the header.
+59 |             }
+   Closes the data branch.
+61 |             if (!file) break;
+   Leaves the loop if the file stream is in a bad state, for example when
+   open() or write() failed, so no corrupt file keeps growing.
+63 |             expected++;
+   Advances to the next expected sequence number, keeping the accept order
+   strict.
+64 |         }
+   Closes the accepted-packet branch.
+66 |         // Send acknowledgement
+   Comment: the ACK follows.
+67 |         if (seq == expected - 1)
+   Sends the ACK only when this packet is the one just accepted, since
+   expected was raised past it. A retransmitted copy still equals expected
+   - 1, so duplicates are re-ACKed and the client stops retrying.
+68 |             sendto(s, (char*)&p.seq, 4, 0,
+   Echoes the packet's own 4-byte sequence number back as the ACK datagram.
+   The client compares this value with what it sent.
+69 |                    (sockaddr*)&client, len);
+   Addresses the ACK with the sender address recvfrom() recorded, together
+   with its length.
+70 |     }
+   Closes the receive loop.
+72 |     closesocket(s);
+   Releases the socket.
+73 |     WSACleanup();
+   Unloads the Winsock DLL.
+74 | }
+   Closes main().

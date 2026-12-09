@@ -1,0 +1,244 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+CN Lab Exam - ass5 - line by line code explanation
+Files covered: arq.cpp
+Each entry: the real line number in the source file, the exact code
+from that line, and the explanation indented underneath. Blank source
+lines are skipped; every other line gets an entry.
+
+==============================================================
+arq.cpp (87 lines)
+==============================================================
+What it does: Stop-and-wait ARQ over UDP on loopback, with a menu that
+picks the role. The sender sends one 1-byte frame carrying an
+alternating sequence number, 0 or 1, and waits for the matching ACK
+before sending the next frame; a 3-second receive timeout makes it
+resend the same frame when the frame or the ACK is lost. The receiver
+accepts only the frame it expects, reports anything else as a
+duplicate, and echoes the received sequence back as the ACK. It drops
+one ACK on purpose so the timeout, the resend and the duplicate
+detection all show up in one run.
+--------------------------------------------------------------
+
+1 | #include <iostream>
+   Brings in cin, cout and endl for the role menu, the prompts and
+   the frame and ACK logs.
+2 | #include <winsock2.h>
+   Declares the Winsock 2 API used below: SOCKET, sockaddr_in,
+   WSAStartup, socket, bind, sendto and recvfrom.
+3 | using namespace std;
+   Drops the std:: prefix, so cin and cout need no qualifier.
+5 | int main() {
+   Entry point. Both protocol roles live in this one function and
+   split apart at the menu below.
+6 |     WSADATA w;
+   Declares the struct WSAStartup() fills with the loaded Winsock
+   version and vendor details.
+7 |     WSAStartup(MAKEWORD(2, 2), &w);
+   Loads the Winsock 2.2 DLL and fills w. MAKEWORD(2, 2) packs the
+   two version bytes into one word. Every Winsock program must call
+   this before creating sockets.
+9 |     SOCKET s = socket(AF_INET, SOCK_DGRAM, 0);
+   Creates the UDP socket: AF_INET is IPv4, SOCK_DGRAM is UDP, and
+   0 lets Winsock pick the default protocol for that pair.
+11 |     int choice;
+   Will hold the menu pick: 1 for sender, 2 for receiver.
+12 |     cout << "1. Sender\n2. Receiver\n";
+   Prints the role menu, since this one binary can act as either
+   side.
+13 |     cin >> choice;
+   Reads the user's role choice from the keyboard.
+15 |     sockaddr_in self{}, peer{};
+   Two IPv4 address records, zero-initialised by {}: self is the
+   local address to bind, peer is the other side of the link.
+17 |     self.sin_family = AF_INET;
+   Marks the local address as IPv4, the family bind() requires.
+18 |     self.sin_port = htons(choice == 1 ? 9000 : 9001);
+   Local port: 9000 for the sender, 9001 for the receiver. htons()
+   converts the port number into network byte order (big-endian).
+19 |     self.sin_addr.s_addr = INADDR_ANY;
+   Sets the local IP to INADDR_ANY, so the later bind() accepts
+   packets on any interface, loopback included.
+21 |     peer.sin_family = AF_INET;
+   Marks the peer address as IPv4 as well.
+22 |     peer.sin_port = htons(choice == 1 ? 9001 : 9000);
+   The peer port mirrors ours: the sender sends to 9001 and the
+   receiver replies to 9000, both in network byte order.
+23 |     peer.sin_addr.s_addr = inet_addr("127.0.0.1");
+   The peer is loopback, so both roles run on one machine in two
+   terminals. inet_addr() turns the dotted string into a
+   network-order address value.
+25 |     bind(s, (sockaddr*)&self, sizeof(self));
+   Assigns the local address to the socket so this process owns
+   its port and can receive on it. The cast adapts sockaddr_in to
+   the generic sockaddr type bind() expects.
+27 |     if (choice == 1) {
+   Branches into the sender role; the sender code runs to line 55.
+28 |         int n;
+   Will hold how many frames the user wants to send.
+29 |         cout << "Enter number of frames: ";
+   Prompts for the frame count.
+30 |         cin >> n;
+   Reads the frame count; the loop at line 38 sends n frames.
+32 |         DWORD timeout = 3000;
+   A 32-bit Windows integer holding 3000 ms. This one value is
+   the whole ARQ retransmission timer.
+33 |         setsockopt(s, SOL_SOCKET, SO_RCVTIMEO,
+   Starts setting a socket option at the SOL_SOCKET level. The
+   option SO_RCVTIMEO limits how long a receive may block.
+34 |                    (char*)&timeout, sizeof(timeout));
+   Completes the call with the option value and its size. Now
+   recvfrom() gives up after 3 s and returns WSAETIMEDOUT, which
+   is how the sender notices a lost frame or a lost ACK.
+36 |         char seq = '0', ack;
+   The sequence number starts as the character '0' and alternates
+   with '1'; ack will hold the ACK byte read back from the peer.
+38 |         for (int i = 0; i < n; ) {
+   Counts delivered frames. i is not advanced in the header: it
+   grows only inside the body when a good ACK arrives, so the
+   same frame repeats until it is confirmed.
+39 |             sendto(s, &seq, 1, 0,
+   Begins sending the frame: one byte, the current seq, with no
+   special flags.
+40 |                    (sockaddr*)&peer, sizeof(peer));
+   Completes sendto() with the receiver's address and its size.
+   UDP promises no delivery, so this frame may or may not arrive.
+42 |             cout << "Sent frame " << seq << endl;
+   Logs that the current frame went out.
+44 |             int r = recvfrom(s, &ack, 1, 0, NULL, NULL);
+   Waits for the 1-byte ACK, at most 3 s. r is the byte count, or
+   SOCKET_ERROR on timeout; the NULLs discard the source address.
+46 |             if (r > 0 && ack == seq) {
+   Treats this as success only if a byte arrived and it matches
+   the frame just sent. The match rejects duplicate or stale ACKs.
+47 |                 cout << "ACK " << ack << " received\n";
+   Logs that the outstanding frame is now acknowledged.
+48 |                 seq = (seq == '0') ? '1' : '0';
+   Flips the sequence number to the other value, ready for the
+   next new frame.
+49 |                 i++;
+   Advances the frame counter, the only place progress happens.
+   This is the "wait" half of stop-and-wait.
+50 |             }
+   Closes the good-ACK branch.
+51 |             else {
+   Handles the failure case: a timeout, or an ACK that does not
+   match the frame in flight.
+52 |                 cout << "Timeout! Resending frame\n";
+   Logs the retransmission. Nothing changes, so the next pass
+   sends the same seq again.
+53 |             }
+   Closes the timeout branch.
+54 |         }
+   Closes the send loop; it ends when all n frames are ACKed.
+55 |     }
+   Closes the sender branch.
+56 |     else {
+   The receiver role, lines 57 to 83; it runs until the process
+   is stopped.
+57 |         char seq, expected = '0';
+   seq holds each byte that arrives; expected starts at '0' and
+   alternates as frames are accepted in order.
+58 |         bool lost = true;
+   Arms the one-shot fault injection: the very first ACK is
+   dropped so the sender's timeout path gets exercised.
+60 |         while (true) {
+   Receiver loop; endless because the receiver never learns n.
+61 |             if (recvfrom(s, &seq, 1, 0, NULL, NULL) <= 0)
+   Blocks until one byte arrives. No timeout is configured on the
+   receiver, so <= 0 only filters a failed or empty receive.
+62 |                 continue;
+   Skips the bad receive and waits for the next packet.
+64 |             if (seq == expected) {
+   The frame is the one the receiver expects next, so it is new
+   and in order.
+65 |                 cout << "Received frame " << seq << endl;
+   Logs acceptance of the in-order frame.
+66 |                 expected = (expected == '0') ? '1' : '0';
+   Flips the expected sequence to the other value.
+67 |             }
+   Closes the in-order branch.
+68 |             else {
+   Handles a frame that is not the expected one.
+69 |                 cout << "Duplicate frame " << seq << endl;
+   Reports the duplicate, a frame the sender resent after its
+   ACK went missing. expected is left unchanged.
+70 |             }
+   Closes the duplicate branch.
+72 |             if (lost) {
+   One-time branch, taken on the first accepted frame only.
+73 |                 cout << "Simulating ACK loss\n";
+   Announces the injected fault.
+74 |                 lost = false;
+   Disarms the flag so every later frame is acknowledged
+   normally.
+75 |                 continue;
+   Skips the sendto() below, dropping this ACK. The sender times
+   out, resends, and the receiver logs that copy as a duplicate.
+76 |             }
+   Closes the simulated-loss branch.
+78 |             sendto(s, &seq, 1, 0,
+   Begins sending the ACK: one byte, the sequence just received,
+   back to the sender.
+79 |                    (sockaddr*)&peer, sizeof(peer));
+   Completes the ACK send to the sender's mirrored address.
+81 |             cout << "ACK " << seq << " sent\n";
+   Logs the ACK. Echoing the received byte makes the ACK match
+   the frame the sender is waiting on.
+82 |         }
+   Closes the receive loop.
+83 |     }
+   Closes the receiver branch.
+85 |     closesocket(s);
+   Releases the socket and frees its port.
+86 |     WSACleanup();
+   Unloads the Winsock DLL and releases what WSAStartup() took.
+87 | }
+   Ends main() and the program.

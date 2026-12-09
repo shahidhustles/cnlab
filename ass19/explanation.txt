@@ -1,0 +1,236 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+CN Lab Exam - ass19 - line by line code explanation
+Files covered: chat.cpp
+Each entry: the real line number in the source file, the exact code
+from that line, and the explanation indented underneath. Blank source
+lines are skipped; every other line gets an entry.
+
+==============================================================
+chat.cpp (86 lines)
+==============================================================
+What it does: a two-terminal UDP chat in one file; every copy of the
+program is an equal peer, there is no server. Each copy binds a port of
+its choice and sends every typed line to 127.0.0.1 on the peer's port
+with sendto. A thread started with _beginthreadex runs a recvfrom loop
+that prints whatever arrives, and the socket carries a 200 ms receive
+timeout so the loop wakes often enough to check an atomic running flag.
+Typing /quit clears the flag, the thread exits after its next timeout,
+and there is no connection to shut down because UDP is connectionless.
+--------------------------------------------------------------
+1 | #include <winsock2.h>
+   Includes the Winsock 2 header: socket(), bind(), sendto(), recvfrom(),
+   setsockopt(), closesocket() and WSAStartup().
+2 | #include <iostream>
+   Includes iostream for cout and cerr.
+3 | #include <string>
+   Includes string for the std::string messages.
+4 | #include <windows.h>
+   Includes windows.h for HANDLE, DWORD and the thread wait functions.
+5 | #include <process.h>
+   Includes process.h for _beginthreadex(), which starts the receive
+   thread.
+6 | #include <atomic>
+   Includes atomic for atomic<bool>, the flag shared between the two
+   threads.
+7 | using namespace std;
+   Lets the code drop the std:: prefix.
+9 | atomic<bool> running(true);
+   Declares the global stop flag as atomic. Both threads read and write it;
+   atomic keeps those accesses race-free and stops the compiler caching the
+   value in a register inside the loop.
+11 | unsigned __stdcall receiveMsg(void* arg) {
+   Defines receiveMsg, the thread function. __stdcall is the calling
+   convention _beginthreadex requires, and arg carries the pointer passed
+   at thread start.
+12 |     SOCKET s = *static_cast<SOCKET*>(arg);
+   Casts arg back to a SOCKET* and copies the socket handle into a local
+   variable. The thread API passes only an untyped void*.
+13 |     char buffer[1024];
+   Declares the receive buffer for one datagram.
+14 |     int n;
+   Declares the byte count that recvfrom() returns.
+16 |     while(running) {
+   The receive loop: it runs as long as the chat is live. The flag is
+   rechecked every pass, and the 200 ms timeout guarantees a pass at least
+   that often.
+17 |         n = recvfrom(s, buffer, 1023, 0, NULL, NULL);
+   Waits for one UDP datagram, up to 1023 bytes. The cap leaves room for
+   the terminator, and the NULLs skip recording the sender address because
+   the peer is already known.
+19 |         if(n == SOCKET_ERROR) {
+   Checks whether recvfrom() failed; on failure it returns SOCKET_ERROR and
+   n holds no message.
+20 |             if (WSAGetLastError() == WSAETIMEDOUT) continue;
+   Treats WSAETIMEDOUT as harmless: that is the 200 ms SO_RCVTIMEO expiring
+   with no traffic, so the loop continues and rechecks running.
+21 |             break;
+   Breaks out of the loop on any other error.
+22 |         }
+   Closes the error branch.
+24 |         buffer[n] = '\0';
+   Terminates the received text at position n. This is safe because
+   recvfrom() read at most 1023 bytes into the 1024-byte buffer.
+25 |         cout << "Received: " << buffer << endl;
+   Prints the message on its own line; endl also flushes, so the terminal
+   shows it at once.
+26 |     }
+   Closes the receive loop.
+27 |     return 0;
+   Returns the thread exit code, ending the thread.
+28 | }
+   Closes receiveMsg().
+30 | int main() {
+   Entry point; every copy of this program runs the same code as an equal
+   peer.
+31 |     WSADATA w;
+   Declares WSADATA, the struct WSAStartup() fills.
+32 |     WSAStartup(MAKEWORD(2, 2), &w);
+   Loads the Winsock 2.2 DLL.
+34 |     SOCKET s = socket(AF_INET, SOCK_DGRAM, 0);
+   Creates a UDP socket. There is no connect() anywhere: UDP is
+   connectionless.
+36 |     int port, peerPort;
+   Declares the port numbers for this peer and the other peer.
+38 |     cout << "Enter own port: ";
+   Asks which port this copy should listen on.
+39 |     cin >> port;
+   Reads the own port number.
+41 |     cout << "Enter peer port: ";
+   Asks which port the other copy listens on.
+42 |     cin >> peerPort;
+   Reads the peer port number.
+44 |     cin.ignore();
+   Discards the rest of the current input line, including the newline left
+   behind by cin >>, so the first getline below does not read an empty
+   string.
+46 |     sockaddr_in local{}, peer{};
+   Declares two value-initialized addresses: local for binding, peer as the
+   send destination.
+48 |     local.sin_family = AF_INET;
+   Marks the local address family as IPv4.
+49 |     local.sin_port = htons(port);
+   Sets this peer's port in network byte order.
+50 |     local.sin_addr.s_addr = INADDR_ANY;
+   Sets the local address to INADDR_ANY, receiving on every interface,
+   including 127.0.0.1.
+52 |     if (bind(s, (sockaddr*)&local, sizeof(local)) == SOCKET_ERROR) {
+   Assigns the chosen port to the socket. SOCKET_ERROR means the port is
+   already in use, by the other peer copy for instance.
+53 |         cerr << "Cannot bind own port. Choose an unused port." << endl;
+   Explains the failure and points at the remedy.
+54 |         closesocket(s);
+   Releases the socket.
+55 |         WSACleanup();
+   Unloads Winsock.
+56 |         return 1;
+   Exits with status 1.
+57 |     }
+   Closes the bind-failure branch.
+58 |     DWORD timeout = 200;
+   Declares a 32-bit Windows integer holding 200 milliseconds.
+59 |     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (char*)&timeout, sizeof(timeout));
+   Sets SO_RCVTIMEO at the SOL_SOCKET level. recvfrom() in the thread now
+   returns after 200 ms with WSAETIMEDOUT when nothing arrives, which is
+   what lets the thread notice the stop flag.
+61 |     peer.sin_family = AF_INET;
+   Marks the peer address family as IPv4.
+62 |     peer.sin_port = htons(peerPort);
+   Sets the peer port in network byte order.
+63 |     peer.sin_addr.s_addr = inet_addr("127.0.0.1");
+   Sets the peer address to 127.0.0.1, so both copies run on the same
+   machine.
+65 |     HANDLE t = reinterpret_cast<HANDLE>(
+   Converts the thread handle integer returned by _beginthreadex() into a
+   HANDLE for the Windows API.
+66 |         _beginthreadex(NULL, 0, receiveMsg, &s, 0, NULL));
+   Starts receiveMsg as a new thread, passing &s so it can find the socket.
+   NULL, 0, 0 and NULL give default security, default stack size, run now
+   and no thread id out.
+67 |     if (!t) {
+   Checks for thread failure: _beginthreadex() returns 0 on error.
+68 |         cerr << "Cannot start receive thread" << endl;
+   Prints the failure to the error stream.
+69 |         closesocket(s);
+   Releases the socket.
+70 |         WSACleanup();
+   Unloads Winsock.
+71 |         return 1;
+   Exits with status 1.
+72 |     }
+   Closes the thread-failure branch.
+74 |     string msg;
+   Declares the line the user types.
+75 |     cout << "Chat started\n";
+   Announces that the chat is live.
+77 |     while(getline(cin, msg) && msg != "/quit") {
+   The send loop: reads one line from the keyboard and stops when input
+   ends (EOF) or the user types /quit.
+78 |         sendto(s, msg.c_str(), msg.size(), 0,
+   Sends the typed line as one UDP datagram, without a newline; the
+   receiver prints whatever arrives.
+79 |                (sockaddr*)&peer, sizeof(peer));
+   Supplies the peer's address and size, so every line goes to 127.0.0.1 at
+   the peer port typed at startup.
+80 |     }
+   Closes the send loop.
+81 |     running = false;
+   Clears the stop flag. The receive thread is likely blocked in
+   recvfrom(), but it times out within 200 ms, rechecks running and exits.
+82 |     WaitForSingleObject(t, INFINITE);
+   Waits until the receive thread has returned before cleaning up.
+83 |     CloseHandle(t);
+   Releases the thread handle.
+84 |     closesocket(s);
+   Releases the socket.
+85 |     WSACleanup();
+   Unloads Winsock.
+86 | }
+   Closes main().

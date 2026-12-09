@@ -1,0 +1,327 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+CN Lab Exam - ass4 - line by line code explanation
+Files covered: client.cpp, server.cpp
+Each entry: the real line number in the source file, the exact code
+from that line, and the explanation indented underneath. Blank source
+lines are skipped; every other line gets an entry.
+
+==============================================================
+client.cpp (64 lines)
+==============================================================
+What it does: Sender side of CRC error detection over TCP. The client reads
+              a data string and a generator polynomial, appends one fewer
+              zeros than the generator length, and divides with crc() to
+              get the CRC remainder. It prints the CRC and the frame,
+              optionally flips one bit at a position you enter to inject an
+              error, then connects to port 5056 and sends the generator and
+              frame as one message. It prints the verdict the server
+              returns.
+--------------------------------------------------------------
+1 | #include <iostream>
+   Pulls in cin, cout and endl for the prompts and printouts.
+2 | #include <string>
+   Pulls in std::string for the data, generator, frame and remainder
+   strings.
+3 | #include <winsock2.h>
+   Pulls in the Winsock 2 API for the TCP exchange.
+4 | using namespace std;
+   Drops the std:: prefix.
+6 | string crc(string d, string g) {
+   Defines the CRC division helper. d is the dividend string, g the
+   generator; both pass by value, so the caller's strings are untouched.
+7 |     int n = d.size(), m = g.size();
+   Stores the dividend length in n and the generator length in m.
+9 |     for (int i = 0; i <= n-m; i++)
+   Walks each position where the generator's leading bit can sit during the
+   division.
+10 |         if (d[i] == '1')
+   Divides only when the current bit is 1, the bring-down rule of binary
+   long division. At a 0 the step is skipped, which matches a zero quotient
+   bit.
+11 |             for (int j = 0; j < m; j++)
+   Walks the generator's m bits for this division step.
+12 |                 d[i+j] = (d[i+j] == g[j]) ? '0' : '1';
+   Replaces each bit with the XOR of the dividend and generator characters:
+   equal becomes '0', different becomes '1'. In CRC arithmetic, subtraction
+   is XOR with no carries.
+14 |     return d.substr(n-m+1);
+   Returns the last m-1 characters of the worked-over string, which is the
+   remainder of the division.
+15 | }
+   Closes crc().
+17 | int main() {
+   Entry point of the client.
+18 |     WSADATA w;
+   Declares the WSADATA struct that WSAStartup() fills with version and
+   configuration details.
+19 |     if (WSAStartup(MAKEWORD(2, 2), &w) != 0) return 1;
+   Loads the Winsock 2.2 DLL and checks the return value: nonzero means
+   Winsock failed, so the client exits with 1. The ass3 pair skipped this
+   check.
+20 |     string data, gen;
+   Declares the data bits and the generator polynomial strings.
+21 |     cout << "Enter data: ";
+   Prompts for the data bits.
+22 |     cin >> data;
+   Reads the data string.
+23 |     cout << "Enter generator: ";
+   Prompts for the generator polynomial, supplied at runtime, so any
+   divisor can be tried.
+24 |     cin >> gen;
+   Reads the generator string.
+26 |     string rem = crc(data + string(gen.size()-1, '0'), gen);
+   Appends m-1 zero bits to the data and divides. The string(gen.size()-1,
+   '0') call builds those zeros, and the trailing bits of the division are
+   the CRC remainder.
+27 |     string frame = data + rem;
+   Builds the frame to send: the data followed by its CRC bits.
+29 |     cout << "CRC: " << rem << endl;
+   Prints the computed CRC remainder.
+30 |     cout << "Frame: " << frame << endl;
+   Prints the full frame that will be transmitted.
+32 |     int pos;
+   Declares the error position.
+33 |     cout << "Error position (0 for none): ";
+   Offers to inject a single-bit error; 0 means send the frame intact.
+34 |     cin >> pos;
+   Reads the chosen position.
+36 |     if (pos > 0 && pos <= frame.size())
+   Allows the flip only when the position is inside the frame.
+37 |         frame[pos-1] = (frame[pos-1]=='0') ? '1' : '0';
+   Toggles that bit, converting the 1-based position you typed to the
+   string's 0-based index. This injects the error.
+39 |     SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
+   Creates a TCP socket. AF_INET is IPv4, SOCK_STREAM is TCP, and the 0
+   picks the default protocol for the pair.
+41 |     sockaddr_in addr{};
+   Declares the server address struct, zero-initialized. sockaddr_in holds
+   the family, port and address.
+42 |     addr.sin_family = AF_INET;
+   Sets the address family to IPv4, matching the socket.
+43 |     addr.sin_port = htons(5056);
+   Sets the server port 5056, converted to network byte order by htons().
+   ass3 used port 8080.
+44 |     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+   Sets the destination to 127.0.0.1. INADDR_LOOPBACK is the loopback
+   constant and htonl() puts it in network byte order, so the client
+   connects to a server on the same machine. ass3 spelled this out with
+   inet_addr().
+46 |     if (connect(s, (sockaddr*)&addr, sizeof(addr)) < 0)
+   Opens the TCP connection. The cast adapts sockaddr_in to the sockaddr
+   pointer connect() takes. Winsock reports failure as SOCKET_ERROR, a
+   negative value, so the < 0 test catches it.
+47 |     {
+   Opens the block for the connect failure path.
+48 |         closesocket(s);
+   Releases the socket before exiting.
+49 |         WSACleanup();
+   Unloads the Winsock DLL before exiting, matching the WSAStartup() call.
+50 |         return 1;
+   Exits with status 1 since the connection failed.
+51 |     }
+   Closes the connect failure block.
+53 |     string msg = gen + " " + frame;
+   Packs one message: the generator, a space, then the frame, so the server
+   learns which divisor to use.
+54 |     send(s, msg.c_str(), msg.size(), 0);
+   Sends the packed message over the connected socket; the 0 means no
+   special flags.
+55 |     shutdown(s, SD_SEND);
+   Half-closes the sending side with SD_SEND, so the server's recv loop
+   sees the end of the message.
+57 |     char buf[1024];
+   Declares the receive buffer for the verdict.
+58 |     int n;
+   Declares the byte count from each recv() call.
+59 |     while ((n = recv(s, buf, sizeof(buf), 0)) > 0)
+   recv() reads up to 1024 bytes into buf; the loop runs until the server
+   closes the connection or an error occurs.
+60 |         cout << string(buf, n);
+   Prints exactly the n bytes just received; the string(buf, n) constructor
+   bounds the output to the count.
+62 |     closesocket(s);
+   Releases the socket.
+63 |     WSACleanup();
+   Unloads the Winsock DLL, matching the WSAStartup() call.
+64 | }
+   Closes main(). With no return statement, C++ gives main() an implicit 0.
+
+==============================================================
+server.cpp (65 lines)
+==============================================================
+What it does: Receiver side of the CRC check. The server binds a TCP socket
+              to port 5056 on every interface, accepts one client, and
+              receives a single message made of generator, space, frame. It
+              divides the received frame by the generator with the same
+              crc() helper the client has; an all-zero remainder means the
+              frame is intact, anything else means an error. It prints the
+              frame, remainder and verdict, and sends the verdict back.
+--------------------------------------------------------------
+1 | #include <iostream>
+   Pulls in cout and endl for the server's printouts.
+2 | #include <string>
+   Pulls in std::string for the message, generator, frame and result
+   strings.
+3 | #include <winsock2.h>
+   Pulls in the Winsock 2 API used below.
+4 | using namespace std;
+   Drops the std:: prefix.
+6 | string crc(string d, string g) {
+   Defines the CRC division helper, an exact copy of the client's function,
+   so both sides divide the same way.
+7 |     int n = d.size(), m = g.size();
+   Stores the dividend length in n and the generator length in m.
+9 |     for (int i = 0; i <= n-m; i++)
+   Walks each position where the generator's leading bit can sit.
+10 |         if (d[i] == '1')
+   Divides only at a leading 1, the bring-down rule of binary long
+   division.
+11 |             for (int j = 0; j < m; j++)
+   Walks the generator's m bits for this step.
+12 |                 d[i+j] = (d[i+j] == g[j]) ? '0' : '1';
+   Replaces each bit with the XOR of the two characters: equal becomes '0',
+   different becomes '1'. Subtraction in CRC arithmetic is XOR.
+14 |     return d.substr(n-m+1);
+   Returns the last m-1 characters of the worked-over string, the
+   remainder.
+15 | }
+   Closes crc().
+17 | int main() {
+   Entry point of the server.
+18 |     WSADATA w;
+   Declares the WSADATA struct that WSAStartup() fills.
+19 |     if (WSAStartup(MAKEWORD(2, 2), &w) != 0) return 1;
+   Loads the Winsock 2.2 DLL; a nonzero return means Winsock failed, so the
+   server exits with 1.
+20 |     SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
+   Creates the listening TCP socket. AF_INET is IPv4, SOCK_STREAM is TCP,
+   and the 0 picks the default protocol for the pair.
+22 |     sockaddr_in addr{};
+   Declares the local address struct, zero-initialized. sockaddr_in holds
+   the family, port and address.
+23 |     addr.sin_family = AF_INET;
+   Sets IPv4 addressing, matching the socket.
+24 |     addr.sin_port = htons(5056);
+   Listens on port 5056, the port the client connects to, in network byte
+   order.
+25 |     addr.sin_addr.s_addr = INADDR_ANY;
+   Uses INADDR_ANY, which binds to every interface of the machine, so any
+   of its addresses reaches this server.
+27 |     if (bind(s, (sockaddr*)&addr, sizeof(addr)) < 0)
+   Registers the address with the socket. The cast adapts sockaddr_in to
+   the sockaddr pointer bind() takes. Winsock reports failure as a negative
+   value, which this check catches.
+28 |     {
+   Opens the block for the bind failure path.
+29 |         closesocket(s);
+   Releases the socket.
+30 |         WSACleanup();
+   Unloads the Winsock DLL.
+31 |         return 1;
+   Exits with status 1 since bind failed.
+32 |     }
+   Closes the bind failure block.
+34 |     listen(s, 1);
+   Puts the socket into passive mode with a backlog of 1 pending
+   connection.
+35 |     cout << "Waiting for client...\n";
+   Prints a status line so you know the server is up.
+37 |     SOCKET c = accept(s, NULL, NULL);
+   Blocks until the client connects, then returns the connected socket c.
+   The NULLs say the client's address is not wanted.
+38 |     if (c == INVALID_SOCKET) { closesocket(s); WSACleanup(); return 1; }
+   Checks accept()'s result. INVALID_SOCKET means no connection came in, so
+   the socket is released, Winsock unloaded and the server exits with 1.
+40 |     char buf[1024];
+   Declares the buffer that receives chunks of the message.
+41 |     string msg;
+   Declares the string that accumulates the whole message.
+42 |     int n;
+   Declares the byte count from each recv() call.
+44 |     while ((n = recv(c, buf, sizeof(buf), 0)) > 0)
+   recv() reads up to 1024 bytes from the client; the loop stops when the
+   client half-closes with shutdown() or disconnects.
+45 |         msg += string(buf, n);
+   Appends exactly the n bytes just received to msg.
+47 |     int p = msg.find(' ');
+   Finds the space that separates the generator from the frame in the
+   message.
+48 |     string gen = msg.substr(0, p);
+   Takes everything before the space as the generator polynomial.
+49 |     string frame = msg.substr(p+1);
+   Takes everything after the space as the received frame.
+51 |     string rem = crc(frame, gen);
+   Divides the received frame by the generator. No zeros are appended this
+   time, the frame already carries the CRC bits, and an intact frame
+   divides to an all-zero remainder.
+53 |     cout << "Received frame: " << frame << endl;
+   Prints the received frame in the server's terminal.
+54 |     cout << "Remainder: " << rem << endl;
+   Prints the remainder the division produced.
+56 |     string result = (rem == string(gen.size()-1, '0'))
+   Builds a comparison string of m-1 zeros and tests the remainder against
+   it. The ternary continues on the next line.
+57 |                   ? "No Error\n" : "Error Detected\n";
+   The two possible verdicts: an all-zero remainder means the frame arrived
+   intact, anything else means at least one bit flipped. Each verdict ends
+   with a newline character.
+59 |     cout << result;
+   Prints the verdict locally.
+60 |     send(c, result.c_str(), result.size(), 0);
+   Sends the verdict to the client over the connected socket.
+62 |     closesocket(c);
+   Releases the client socket.
+63 |     closesocket(s);
+   Releases the listening socket.
+64 |     WSACleanup();
+   Unloads the Winsock DLL, matching the WSAStartup() call.
+65 | }
+   Closes main().

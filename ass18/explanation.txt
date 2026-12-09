@@ -1,0 +1,362 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+CN Lab Exam - ass18 - line by line code explanation
+Files covered: client.cpp, server.cpp
+Each entry: the real line number in the source file, the exact code
+from that line, and the explanation indented underneath. Blank source
+lines are skipped; every other line gets an entry.
+
+==============================================================
+client.cpp (67 lines)
+==============================================================
+What it does: client half of a two-terminal TCP chat on 127.0.0.1:8080.
+It connects to the server, then starts a receive thread with
+_beginthreadex, so typing and receiving no longer take turns. The thread
+pulls one byte at a time with recv() and prints a line whenever it
+collects a newline, while the main thread reads keyboard lines and sends
+them over the socket. Typing /quit or ending input stops the send loop,
+and shutdown() winds the receive thread down before cleanup.
+--------------------------------------------------------------
+1 | #include <winsock2.h>
+   Includes the Winsock 2 header: socket(), connect(), send(), recv(),
+   shutdown(), closesocket() and WSAStartup().
+2 | #include <iostream>
+   Includes iostream for cout, cerr and endl.
+3 | #include <string>
+   Includes string for the std::string messages.
+4 | #include <windows.h>
+   Includes windows.h for HANDLE, WaitForSingleObject() and CloseHandle(),
+   the thread side of the API.
+5 | #include <process.h>
+   Includes process.h for _beginthreadex(), which starts the receive
+   thread.
+6 | using namespace std;
+   Lets the code drop the std:: prefix.
+8 | unsigned __stdcall receiveMsg(void* arg) {
+   Defines receiveMsg, the thread function. __stdcall is the Windows
+   calling convention _beginthreadex requires, and arg is the untyped
+   pointer passed when the thread starts.
+9 |     SOCKET s = *static_cast<SOCKET*>(arg);
+   Casts arg back to a SOCKET* and copies the pointed-to socket handle into
+   a local variable. The cast is needed because the thread API passes only
+   a void*.
+10 |     char ch;
+   Declares the buffer for one received byte at a time.
+11 |     string msg;
+   Declares the string that assembles bytes into a message.
+13 |     while(recv(s, &ch, 1, 0) > 0) {
+   Reads exactly one byte per call from the socket. The loop ends when recv
+   returns 0, meaning the peer closed the connection, or a negative value
+   on error.
+14 |         if(ch == '\n') {
+   Treats a newline byte as the end of one message.
+15 |             cout << "Received: " << msg << endl;
+   Prints the completed message on its own line.
+16 |             msg = "";
+   Clears the buffer so the next message starts empty.
+17 |         }
+   Closes the newline branch.
+18 |         else
+   Handles every other byte.
+19 |             msg += ch;
+   Appends the byte to the message being assembled.
+20 |     }
+   Closes the receive loop.
+21 |     return 0;
+   Returns the thread's exit code, which ends the thread.
+22 | }
+   Closes receiveMsg().
+24 | int main() {
+   Entry point of the client.
+25 |     WSADATA w;
+   Declares WSADATA, the struct WSAStartup() fills.
+26 |     WSAStartup(MAKEWORD(2, 2), &w);
+   Loads the Winsock 2.2 DLL with WSAStartup().
+28 |     SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
+   Creates a TCP socket: SOCK_STREAM is stream (TCP) service.
+30 |     sockaddr_in addr{};
+   Declares the server address, value-initialized to zero.
+31 |     addr.sin_family = AF_INET;
+   Marks the address family as IPv4.
+32 |     addr.sin_port = htons(8080);
+   Sets the server port to 8080 in network byte order.
+33 |     addr.sin_addr.s_addr = inet_addr("127.0.0.1");
+   Sets the server address to 127.0.0.1, so the server must run on the same
+   machine.
+35 |     if(connect(s, (sockaddr*)&addr, sizeof(addr)) < 0) {
+   Connects the socket to the server. This performs the TCP three-way
+   handshake; a negative return means it failed.
+36 |         cout << "Connection failed";
+   Prints the failure message.
+37 |         closesocket(s);
+   Releases the socket.
+38 |         WSACleanup();
+   Unloads Winsock.
+39 |         return 1;
+   Exits with status 1.
+40 |     }
+   Closes the connection-failure branch.
+42 |     // Chat starts
+   Comment: the setup is complete and the chat begins.
+43 |     cout << "Chat started\n";
+   Announces that the chat is live.
+44 |     HANDLE t = reinterpret_cast<HANDLE>(
+   Converts the thread handle. _beginthreadex() returns the handle as an
+   integer type, and reinterpret_cast turns it into the HANDLE the Windows
+   wait calls take.
+45 |         _beginthreadex(NULL, 0, receiveMsg, &s, 0, NULL));
+   Starts receiveMsg as a new thread. NULL means default security, 0 means
+   default stack size, &s is the argument the thread receives, 0 means run
+   immediately, and NULL skips the thread id.
+46 |     if (!t) {
+   Checks for thread failure: _beginthreadex() returns 0, which reads as a
+   null HANDLE.
+47 |         cerr << "Cannot start receive thread" << endl;
+   Prints the failure to the error stream.
+48 |         closesocket(s);
+   Releases the socket.
+49 |         WSACleanup();
+   Unloads Winsock.
+50 |         return 1;
+   Exits with status 1.
+51 |     }
+   Closes the thread-failure branch.
+53 |     string msg;
+   Declares the line the user types.
+55 |     while(getline(cin, msg) && msg != "/quit") {
+   The send loop: reads one line from the keyboard and stops when input
+   ends (getline fails) or the user types /quit.
+56 |         msg += '\n';
+   Adds back the newline, because getline strips it and the peer's receive
+   thread needs it to know a message is complete.
+57 |         if(send(s, msg.c_str(), msg.size(), 0) != msg.size())
+   Sends the whole line including the newline. If send delivers fewer bytes
+   than requested, the connection is broken.
+58 |             break;
+   Leaves the send loop after a short send.
+59 |     }
+   Closes the send loop.
+61 |     shutdown(s, SD_BOTH);
+   Ends both sending and receiving on the socket. The FIN this produces
+   makes the peer's recv return 0, and with receives disabled the local
+   receive thread's recv stops too.
+62 |     WaitForSingleObject(t, INFINITE);
+   Waits until the receive thread has actually returned before touching
+   anything it uses.
+63 |     CloseHandle(t);
+   Releases the thread handle.
+65 |     closesocket(s);
+   Releases the socket.
+66 |     WSACleanup();
+   Unloads Winsock.
+67 | }
+   Closes main().
+
+==============================================================
+server.cpp (77 lines)
+==============================================================
+What it does: server half of the same TCP chat. It binds port 8080 on
+all interfaces, listens, and blocks in accept() until the client
+connects, producing the connection socket c used for the whole
+conversation. A receive thread started with _beginthreadex prints
+incoming text one line at a time while the main thread sends whatever
+the user types. The loop ends on /quit, EOF or a failed send, then
+shutdown() and the wait calls end the receive thread before the sockets
+are released.
+--------------------------------------------------------------
+1 | #include <winsock2.h>
+   Includes the Winsock 2 header: socket(), bind(), listen(), accept(),
+   send(), recv(), shutdown() and closesocket().
+2 | #include <iostream>
+   Includes iostream for cout, cerr and endl.
+3 | #include <string>
+   Includes string for the std::string messages.
+4 | #include <windows.h>
+   Includes windows.h for HANDLE, WaitForSingleObject() and CloseHandle().
+5 | #include <process.h>
+   Includes process.h for _beginthreadex(), which starts the receive
+   thread.
+6 | using namespace std;
+   Lets the code drop the std:: prefix.
+8 | unsigned __stdcall receiveMsg(void* arg) {
+   Defines receiveMsg, the thread function. __stdcall is the Windows
+   calling convention _beginthreadex requires, and arg is the untyped
+   pointer passed when the thread starts.
+9 |     SOCKET s = *static_cast<SOCKET*>(arg);
+   Casts arg back to a SOCKET* and copies the pointed-to socket handle into
+   a local variable. The cast is needed because the thread API passes only
+   a void*.
+10 |     char ch;
+   Declares the buffer for one received byte at a time.
+11 |     string msg;
+   Declares the string that assembles bytes into a message.
+13 |     while(recv(s, &ch, 1, 0) > 0) {
+   Reads exactly one byte per call from the socket. The loop ends when recv
+   returns 0, meaning the peer closed the connection, or a negative value
+   on error.
+14 |         if(ch == '\n') {
+   Treats a newline byte as the end of one message.
+15 |             cout << "Received: " << msg << endl;
+   Prints the completed message on its own line.
+16 |             msg = "";
+   Clears the buffer so the next message starts empty.
+17 |         }
+   Closes the newline branch.
+18 |         else
+   Handles every other byte.
+19 |             msg += ch;
+   Appends the byte to the message being assembled.
+20 |     }
+   Closes the receive loop.
+21 |     return 0;
+   Returns the thread's exit code, which ends the thread.
+22 | }
+   Closes receiveMsg().
+24 | int main() {
+   Entry point of the server.
+25 |     WSADATA w;
+   Declares WSADATA, the struct WSAStartup() fills.
+26 |     WSAStartup(MAKEWORD(2, 2), &w);
+   Loads the Winsock 2.2 DLL with WSAStartup().
+28 |     SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
+   Creates the TCP listening socket.
+30 |     sockaddr_in addr{};
+   Declares the local address, value-initialized to zero.
+31 |     addr.sin_family = AF_INET;
+   Marks the address family as IPv4.
+32 |     addr.sin_port = htons(8080);
+   Sets the local port to 8080 in network byte order.
+33 |     addr.sin_addr.s_addr = INADDR_ANY;
+   Sets the address to INADDR_ANY, so the server listens on every interface
+   of the machine.
+35 |     if (bind(s, (sockaddr*)&addr, sizeof(addr)) == SOCKET_ERROR) {
+   Assigns the address to the socket. SOCKET_ERROR means the port is
+   already taken, by another server copy for instance.
+36 |         cerr << "Port 8080 is busy. Close the other server first." << endl;
+   Explains the failure: a second server cannot claim port 8080.
+37 |         closesocket(s);
+   Releases the socket.
+38 |         WSACleanup();
+   Unloads Winsock.
+39 |         return 1;
+   Exits with status 1.
+40 |     }
+   Closes the bind-failure branch.
+41 |     listen(s, 1);
+   Puts the socket into listening state with room for 1 pending connection.
+   Only after listen() can accept() pick up a client.
+43 |     cout << "Waiting for client...\n";
+   Tells the user the server is ready and waiting.
+44 |     SOCKET c = accept(s, NULL, NULL);
+   Blocks until a client connects, then returns a new socket c that
+   represents that one conversation. The NULLs skip recording the client's
+   address.
+45 |     if (c == INVALID_SOCKET) {
+   Checks whether accept() failed and returned INVALID_SOCKET.
+46 |         closesocket(s);
+   Releases the listening socket, since it has no conversation to carry.
+47 |         WSACleanup();
+   Unloads Winsock.
+48 |         return 1;
+   Exits with status 1.
+49 |     }
+   Closes the accept-failure branch.
+51 |     // Chat starts
+   Comment: the connection is established and the chat begins.
+52 |     cout << "Chat started\n";
+   Announces that the chat is live.
+53 |     HANDLE t = reinterpret_cast<HANDLE>(
+   Converts the thread handle integer returned by _beginthreadex() into a
+   HANDLE for the Windows API.
+54 |         _beginthreadex(NULL, 0, receiveMsg, &c, 0, NULL));
+   Starts the receive thread on c, the connected socket, not the listening
+   socket. &c is the pointer the thread receives as its argument.
+55 |     if (!t) {
+   Checks for thread failure: _beginthreadex() returns 0 on error.
+56 |         cerr << "Cannot start receive thread" << endl;
+   Prints the failure to the error stream.
+57 |         closesocket(c);
+   Releases the connection socket.
+58 |         WSACleanup();
+   Unloads Winsock.
+59 |         return 1;
+   Exits with status 1.
+60 |     }
+   Closes the thread-failure branch.
+62 |     string msg;
+   Declares the line the user types.
+64 |     while(getline(cin, msg) && msg != "/quit") {
+   The send loop: reads one line from the keyboard and stops when input
+   ends or the user types /quit.
+65 |         msg += '\n';
+   Adds back the newline that getline stripped, which marks the message end
+   for the peer's receiver.
+66 |         if(send(c, msg.c_str(), msg.size(), 0) != msg.size())
+   Sends the line over the connection socket c. A short send means the
+   connection broke.
+67 |             break;
+   Leaves the send loop after a short send.
+68 |     }
+   Closes the send loop.
+70 |     shutdown(c, SD_BOTH);
+   Ends both directions on the connection socket, so the peer sees the end
+   of the stream and the local receive thread stops receiving.
+71 |     WaitForSingleObject(t, INFINITE);
+   Waits until the receive thread has returned.
+72 |     CloseHandle(t);
+   Releases the thread handle.
+74 |     closesocket(c);
+   Releases the connection socket.
+75 |     closesocket(s);
+   Releases the listening socket.
+76 |     WSACleanup();
+   Unloads Winsock.
+77 | }
+   Closes main().
