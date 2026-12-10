@@ -18,7 +18,7 @@ meant to be run side by side, usually in two terminals on the same machine.
 | `ass7` | Selective Repeat over UDP, per-frame timers and out-of-order buffering | `sr.cpp` |
 | `ass10` | Menu-driven TCP server: "Hello" exchange or binary file transfer | `client.cpp`, `server.cpp`, `sample.txt` |
 | `ass11` | TCP remote scientific calculator — client sends `op value`, server evaluates (`sin`, `cos`, `tan`, `sqrt`, `log`, arithmetic) | `client.cpp`, `server.cpp` |
-| `ass12` | TCP file transfer with a filename negotiated before the payload, saved as `received_<name>` | `client.cpp`, `server.cpp` |
+| `ass12` | Audio and video transfer over TCP — binary mode carries any media file, filename negotiated before the payload, saved as `received_<name>` | `client.cpp`, `server.cpp` |
 | `ass13` | UDP file transfer with a framed `Packet { seq, data[1024] }` struct and per-packet ACKs | `client.cpp`, `server.cpp` |
 | `ass17` | Classic `.pcap` file parser — walks the global header and per-packet records and reports DNS / HTTP traffic (takes `capture.pcap` in the working directory) | `main.cpp`, `note.txt` |
 | `ass18` | Multi-threaded TCP chat using `_beginthreadex` for a concurrent receive loop | `client.cpp`, `server.cpp` |
