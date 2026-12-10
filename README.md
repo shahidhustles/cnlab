@@ -1,7 +1,7 @@
 # CN Lab Exam
 
-C++ implementations of Computer Networks lab assignments — line coding, framing, error
-detection, flow control, and socket programming with the Winsock 2 API.
+C++ implementations of Computer Networks lab assignments — line coding, error detection
+and correction, sliding-window flow control, and socket programming with the Winsock 2 API.
 
 Each folder is one assignment and is self-contained. `client.cpp` / `server.cpp` pairs are
 meant to be run side by side, usually in two terminals on the same machine.
@@ -11,7 +11,7 @@ meant to be run side by side, usually in two terminals on the same machine.
 | Folder | Topic | Files |
 | --- | --- | --- |
 | `ass1` | Digital-to-digital line encoding: Unipolar NRZ, Polar NRZ-L, Polar NRZ-I, Polar RZ, Bipolar AMI, Manchester, Differential Manchester, drawn as an ASCII waveform | `main.cpp` |
-| `ass3` | TCP socket basics — connect, send, echo | `client.cpp`, `server.cpp` |
+| `ass3` | Hamming code over TCP — client builds the codeword, server computes the syndrome and corrects a single flipped bit | `client.cpp`, `server.cpp` |
 | `ass4` | CRC error detection over TCP (bitwise division, divisor supplied at runtime) | `client.cpp`, `server.cpp` |
 | `ass5` | Stop-and-Wait ARQ over UDP, with menu to run as sender or receiver | `arq.cpp` |
 | `ass6` | Go-Back-N sliding window over UDP, configurable window size and sequence bits | `gbn.cpp` |
